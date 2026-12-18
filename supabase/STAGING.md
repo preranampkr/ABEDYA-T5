@@ -12,6 +12,7 @@ This guide prepares a **separate, non-production Supabase project** for manual v
 4. `20261105000200_medha_priority_authority.sql`
 5. `20261112000100_sena_punarjeev_backend.sql`
 6. `20261218000100_sena_dispatch_integrity.sql` (preflight checks and verification in [SENA_DISPATCH.md](./SENA_DISPATCH.md))
+7. `20261219000100_sena_sanket_lifecycle_sync.sql` (SANKET report follows SENA dispatch and resolve; see [SENA_DISPATCH.md](./SENA_DISPATCH.md#sanket-lifecycle))
 
 Install the Supabase CLI locally if needed, from the repository root:
 

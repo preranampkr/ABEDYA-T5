@@ -261,14 +261,20 @@ async function api(method, token, body) {
 const r3 = await verified('api'); const u3 = await newUnit()
 let a = await api('POST', accounts.helperA.token, { action: 'dispatch', incidentId: r3, unitId: u3, priority: 'medium', missionBrief: 'API staging test' })
 check('api: dispatch 201', a.status === 201 && a.body.order?.unitId === u3, `${a.status} ${a.body.code ?? ''}`)
-check('api: SANKET status warning surfaced', a.body.warnings?.[0]?.code === 'sanket_status_unchanged', JSON.stringify(a.body.warnings))
+async function reportStatus(id) {
+  const { data } = await service.from('sanket_reports').select('status').eq('id', id).single()
+  return data?.status
+}
+check('api: SANKET report moved to in_progress', a.body.incidentStatus === 'in_progress' && (await reportStatus(r3)) === 'in_progress'
+  && a.body.warnings?.length === 0, `${a.body.incidentStatus} ${JSON.stringify(a.body.warnings)}`)
 a = await api('POST', accounts.helperA.token, { action: 'dispatch', incidentId: r3, unitId: await newUnit(), priority: 'medium', missionBrief: 'dup' })
 check('api: duplicate 409', a.status === 409 && a.body.code === 'incident_already_dispatched', `${a.status} ${a.body.code}`)
 a = await api('GET', accounts.helperA.token)
 check('api: GET lists order and history', a.status === 200 && a.body.dispatches.some((o) => o.incidentId === r3)
   && a.body.reassignedDispatches.some((o) => o.incidentId === r1), `${a.status}`)
 a = await api('PATCH', accounts.helperA.token, { incidentId: r3, status: 'resolved', note: 'Staging test resolved' })
-check('api: resolve releases unit', a.status === 200 && (await unitState(u3)).status === 'available', `${a.status} ${JSON.stringify(a.body.warnings)}`)
+check('api: resolve releases unit', a.status === 200 && (await unitState(u3)).status === 'available', `${a.status} ${a.body.code ?? ''}`)
+check('api: resolve resolves SANKET report', a.body.incidentStatus === 'resolved' && (await reportStatus(r3)) === 'resolved', `${a.body.incidentStatus}`)
 a = await api('POST', accounts.citizen.token, { action: 'dispatch', incidentId: r3, unitId: u3, priority: 'high', missionBrief: 'x' })
 check('api: citizen 403', a.status === 403, `${a.status}`)
 

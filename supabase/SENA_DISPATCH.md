@@ -21,7 +21,7 @@ The existing `select` and `update` grants and every RLS policy are unchanged; st
 
 ## RPC contract
 
-Both functions are `security definer`, owned by `postgres`, executable by `authenticated` only, and return `jsonb`. Rejections are returned, not raised, and happen before any write:
+All three functions (`sena_commit_assignment`, `sena_reassign_unit`, `sena_resolve_dispatch`) are `security definer`, owned by `postgres`, executable by `authenticated` only, and return `jsonb`. Rejections are returned, not raised, and happen before any write:
 
 ```json
 { "ok": false, "code": "unit_unavailable", "message": "Response unit is not available.", "details": { "unitId": "UNIT-NDRF-01", "unitStatus": "deployed", "assignedIncidentId": "SNK-0007" } }
@@ -35,11 +35,13 @@ Unexpected database errors are raised, which rolls back the whole call; supabase
 2. Validates `p_priority` (`critical`, `high`, `medium`, `low`) and a mission brief of 1 to 2000 characters.
 3. Locks the incident; it must be a verified user submission that is not resolved or closed, with no active order.
 4. Locks the unit; it must be `available`, unassigned and not on any active order.
-5. Inserts the order (`dispatched`, id `DSP-` plus 12 hex characters, first field-log entry), deploys the unit, and writes audit action `sena_unit_dispatched`.
+5. Inserts the order (`dispatched`, id `DSP-` plus 12 hex characters, first field-log entry), deploys the unit, advances the SANKET report to `in_progress` (see [SANKET lifecycle](#sanket-lifecycle)), and writes audit action `sena_unit_dispatched`.
 
 The dispatcher's name (`assigned_by`) comes from their profile; a client-supplied label is ignored.
 
-Success: `{ "ok": true, "order": <sena_dispatch_orders row>, "incidentStatus": "<SANKET status before dispatch>" }`
+Success: `{ "ok": true, "order": <sena_dispatch_orders row>, "incidentStatus": "in_progress", "previousIncidentStatus": "<SANKET status before dispatch>" }`
+
+Before migration `20261219000100`, `incidentStatus` was the status *before* dispatch and the report was advanced, if at all, by the API afterwards.
 
 ### `sena_reassign_unit(p_incident_id text, p_expected_order_id text, p_new_unit_id text, p_reason text, p_mission_brief text default null)`
 
@@ -50,6 +52,27 @@ Success: `{ "ok": true, "order": <sena_dispatch_orders row>, "incidentStatus": "
 5. Marks the old order `reassigned` (with `released_at`, `superseded_by`, `reassignment_reason` and a field-log entry), releases the old unit, inserts the replacement order with the same priority (`dispatched`; brief defaults to the old one), deploys the new unit, and writes audit action `sena_unit_reassigned`.
 
 Success: `{ "ok": true, "order": <new row>, "previousOrder": <superseded row> }`
+
+The SANKET report is not touched; it stays `in_progress`.
+
+### `sena_resolve_dispatch(p_incident_id text, p_note text default null, p_outcome jsonb default null, p_expected_order_id text default null)`
+
+1. Requires an active `helper` or `admin` profile.
+2. Validates `p_outcome` (an object; `rescuedCount` and `assistedCount` whole numbers ≥ 0; `notes` up to 1000 characters, defaulting to `p_note`).
+3. Locks the incident and its active order (`no_active_dispatch` if none). If `p_expected_order_id` is given it must match (`stale_order`).
+4. Marks the order `resolved` with its outcome and a field-log entry, releases the unit if it is still assigned to this incident, advances the SANKET report to `resolved`, and writes audit action `sena_dispatch_resolved`.
+
+Success: `{ "ok": true, "order": <resolved row>, "incidentStatus": "resolved", "previousIncidentStatus": "in_progress" }`
+
+### SANKET lifecycle
+
+Migration `20261219000100_sena_sanket_lifecycle_sync.sql` makes the SANKET report move with SENA inside the same transaction, through the internal helper `sena_advance_sanket_report` (not executable by clients):
+
+- The report walks the existing path one step at a time: `submitted → incoming → under_review → assigned → in_progress → resolved`. Each step is written to `sanket_report_status_history` with the dispatcher as actor, and the whole move to `audit_records` (`report_status_changed`, `via: "sena"`).
+- A report already at or past the target is left alone. `closed` reports are never reopened.
+- On reaching `assigned`, a report with no current assignee is assigned to the dispatcher. An existing assignee is kept.
+- A verified incident plus a committed SENA order is treated as sufficient authority for these steps, so the dispatcher does not have to be the report's assigned helper, unlike `transition_sanket_report`.
+- Any failure rolls back the order, the unit and the report together.
 
 ## Error codes and HTTP responses
 
@@ -68,27 +91,24 @@ Success: `{ "ok": true, "order": <new row>, "previousOrder": <superseded row> }`
 | `incident_not_eligible` | 409 | Unverified, resolved or closed incident |
 | `incident_already_dispatched` | 409 | Incident already has an active order; use a reassignment |
 | `unit_unavailable` | 409 | Unit deployed, resting, or claimed by a concurrent request |
-| `stale_order` | 409 | `expectedOrderId` is not the incident's current active order |
+| `stale_order` | 409 | `expectedOrderId` is not the incident's current active order, or the order changed during a stage update |
+| `order_closed` | 409 | Stage change requested on a resolved order |
 | `invalid_database_response` | 502 | RPC returned an unexpected shape |
 | `migration_required` | 503 | The RPC does not exist; the migration is not applied |
 | `database_error` | 500 | Any other Supabase error, with its message |
 
 ### Warnings on success
 
-Dispatch (`POST`, 201) and stage updates (`PATCH`, 200) return `warnings: [{ code, step, message }]` for follow-up steps that run after the committed transaction:
-
-- `sanket_status_unchanged`: the SANKET report was `submitted` or `incoming`, so it could not be assigned.
-- `sanket_sync_failed`: `assign_sanket_report` or `transition_sanket_report` returned an error.
-- `unit_release_failed`: resolving an order could not release its unit.
-
-These used to be swallowed by a `try/catch` that never fired, because supabase-js returns errors rather than throwing them.
+Dispatch (`POST`, 201) and stage updates (`PATCH`, 200) still return `warnings: []` for client compatibility. Since migration `20261219000100` every follow-up step (SANKET status, unit release) runs inside the RPC transaction, so there are no partial successes left to warn about. The earlier codes `sanket_status_unchanged`, `sanket_sync_failed` and `unit_release_failed` are no longer produced.
 
 ## API changes (`api/sena/index.ts`)
 
 - `POST { action: "dispatch", incidentId, unitId, priority, missionBrief }` calls `sena_commit_assignment`. It no longer upserts on `incident_id`, which replaced orders and left the previous unit deployed.
 - `POST { action: "reassign", incidentId, expectedOrderId, newUnitId, reason, missionBrief? }` calls `sena_reassign_unit`.
 - `GET` returns `dispatches` (current and resolved orders, newest first) and `reassignedDispatches` (superseded history). Each order now includes `releasedAt`, `supersededBy` and `reassignmentReason`.
-- Field logs and stage updates target the incident's newest order that is not `reassigned`. `PATCH` rejects stage `reassigned`, and resolving releases the unit only if it is still assigned to that incident.
+- Field logs and stage updates target the incident's newest order that is not `reassigned`. `PATCH` rejects stage `reassigned`.
+- `PATCH { status: "resolved", note?, outcome?, expectedOrderId? }` calls `sena_resolve_dispatch`. Other stages are refused on a resolved order (`order_closed`), and the update only applies while the order is still active.
+- Dispatch and resolve responses include `incidentStatus`, the SANKET report's status after the call.
 - The handler is built by `createSenaHandler(authenticate)` so tests can inject authentication; the default export is unchanged for Vercel.
 
 ## Reassignment workflow
@@ -187,7 +207,7 @@ Remove-Item Env:CONFIRM_STAGING_REF
 
 It refuses to run unless `CONFIRM_STAGING_REF` matches the linked project and the project's name contains "staging". It exits 1 if any check fails.
 
-The first run on ABEDYA-T5 Staging (2026-12-18) passed 30 of 30, including the concurrency rounds. It also showed that SANKET report status does not follow SENA for reports that are still `submitted`. The API returns this as a warning.
+The first run on ABEDYA-T5 Staging (2026-12-18) passed 30 of 30, including the concurrency rounds. It also showed that SANKET report status did not follow SENA for reports that were still `submitted`; migration `20261219000100` fixes this, and the script now checks that dispatch moves the report to `in_progress` and resolve moves it to `resolved`.
 
 ## Tests
 
