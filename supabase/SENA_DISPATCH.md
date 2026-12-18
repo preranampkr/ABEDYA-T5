@@ -161,6 +161,34 @@ Follow [STAGING.md](./STAGING.md) for linking and safety rules. Use a staging pr
 
 The migration runs in one transaction. If any step fails (missing constraint, preflight violation), nothing is applied. There is no down migration; once committed, roll back by restoring the staging snapshot or with a reviewed forward-fix migration.
 
+## Staging validation script
+
+`scripts/validate-staging-sena.mjs` runs 30 checks against a linked staging project:
+
+- accounts and permissions
+- dispatch, refusals and reassignment
+- five rounds of two helpers in separate sessions claiming one unit at the same moment
+- the local `/api/sena` handler against the staging database
+
+It **writes test data** to the target project:
+
+- accounts: `[STG]` display names, `*@abhedya-staging.test` emails
+- reports: summaries start with `[STAGING TEST]`
+- units: ids start with `UNIT-STGTEST-`
+
+It fetches the API keys through the Supabase CLI and keeps them in memory. Account passwords are rotated on every run and written only to the git-ignored `.env.staging-accounts`.
+
+```powershell
+npx.cmd supabase link --project-ref <STAGING_REF>
+$env:CONFIRM_STAGING_REF = '<STAGING_REF>'
+node scripts/validate-staging-sena.mjs
+Remove-Item Env:CONFIRM_STAGING_REF
+```
+
+It refuses to run unless `CONFIRM_STAGING_REF` matches the linked project and the project's name contains "staging". It exits 1 if any check fails.
+
+The first run on ABEDYA-T5 Staging (2026-12-18) passed 30 of 30, including the concurrency rounds. It also showed that SANKET report status does not follow SENA for reports that are still `submitted`. The API returns this as a warning.
+
 ## Tests
 
 `npm test` runs `tests/sena-dispatch-integrity.test.mjs` and `tests/sena-api-dispatch.test.mjs` against PGlite, an in-process PostgreSQL that loads every migration. `tests/support/supabaseTestDb.mjs` stubs only `auth.users`, `auth.uid()` and the Supabase roles. RPCs run as `authenticated` with a JWT subject, so grants and RLS apply.
