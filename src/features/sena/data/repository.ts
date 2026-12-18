@@ -19,7 +19,11 @@ export const senaRepository = {
     if (isBackendConnected()) {
       try {
         const state = await apiRequest<{ units: ResponseUnit[]; dispatches: DispatchOrder[] }>('/api/sena')
-        const dispatchByIncident = new Map(state.dispatches.map((order) => [order.incidentId, order]))
+        // Dispatches arrive newest first; an incident can have resolved history, so keep the newest.
+        const dispatchByIncident = new Map<string, DispatchOrder>()
+        for (const order of state.dispatches) {
+          if (!dispatchByIncident.has(order.incidentId)) dispatchByIncident.set(order.incidentId, order)
+        }
         return handoffIncidents.map((item) => ({
           ...item,
           activeDispatch: dispatchByIncident.get(item.id) ?? item.activeDispatch,

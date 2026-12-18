@@ -1,0 +1,168 @@
+# SENA dispatch integrity
+
+Migration `20261218000100_sena_dispatch_integrity.sql` makes unit assignment transactional. Dispatches and reassignments run inside one PostgreSQL function call each: either every change commits or none does.
+
+## Database invariants
+
+| Invariant | Enforced by |
+|---|---|
+| A response unit has at most one active dispatch order. | Partial unique index `sena_dispatch_one_active_order_per_unit` |
+| An incident has at most one active dispatch order. | Partial unique index `sena_dispatch_one_active_order_per_incident` |
+| "Active" means any status except `resolved` and `reassigned`. | Both index predicates |
+| Superseded orders are kept, never deleted or overwritten. | `sena_reassign_unit` sets `status = 'reassigned'` instead of replacing the row |
+| A `reassigned` order names its replacement, release time and a reason of at least 10 characters. | Check `sena_dispatch_orders_reassignment_consistency`; FK `sena_dispatch_orders_superseded_by_fkey` (deferred to commit) |
+| Only verified, user-submitted incidents that are not `resolved` or `closed` can be dispatched. | `sena_commit_assignment` |
+| Dispatch orders are created only through the RPCs. | `insert` on `sena_dispatch_orders` revoked from `authenticated` |
+| Every dispatch and reassignment writes an `audit_records` row in the same transaction. | Both RPCs |
+
+Locks are always taken in the same order: the incident's `sanket_reports` row, then response units by ascending id. This serialises concurrent dispatches for one incident or one unit and avoids deadlocks between reassignments. If a concurrent claim still reaches the insert first, the unique index rejects it and the RPC returns `unit_unavailable` with all of its writes rolled back.
+
+The existing `select` and `update` grants and every RLS policy are unchanged; stage updates and field logs still use them.
+
+## RPC contract
+
+Both functions are `security definer`, owned by `postgres`, executable by `authenticated` only, and return `jsonb`. Rejections are returned, not raised, and happen before any write:
+
+```json
+{ "ok": false, "code": "unit_unavailable", "message": "Response unit is not available.", "details": { "unitId": "UNIT-NDRF-01", "unitStatus": "deployed", "assignedIncidentId": "SNK-0007" } }
+```
+
+Unexpected database errors are raised, which rolls back the whole call; supabase-js returns them in `error`.
+
+### `sena_commit_assignment(p_incident_id text, p_unit_id text, p_priority text, p_mission_brief text)`
+
+1. Requires an active `helper` or `admin` profile (`auth.uid()`).
+2. Validates `p_priority` (`critical`, `high`, `medium`, `low`) and a mission brief of 1 to 2000 characters.
+3. Locks the incident; it must be a verified user submission that is not resolved or closed, with no active order.
+4. Locks the unit; it must be `available`, unassigned and not on any active order.
+5. Inserts the order (`dispatched`, id `DSP-` plus 12 hex characters, first field-log entry), deploys the unit, and writes audit action `sena_unit_dispatched`.
+
+The dispatcher's name (`assigned_by`) comes from their profile; a client-supplied label is ignored.
+
+Success: `{ "ok": true, "order": <sena_dispatch_orders row>, "incidentStatus": "<SANKET status before dispatch>" }`
+
+### `sena_reassign_unit(p_incident_id text, p_expected_order_id text, p_new_unit_id text, p_reason text, p_mission_brief text default null)`
+
+1. Requires an active `helper` or `admin` profile.
+2. `p_reason` (10 to 1000 characters) is the recorded approval; without it the call returns `approval_required`.
+3. Locks the incident and its active order. `p_expected_order_id` must equal that order's id, so a reviewer cannot approve a change to a mission they have not seen (`stale_order`).
+4. Locks both units in id order; the replacement must be available.
+5. Marks the old order `reassigned` (with `released_at`, `superseded_by`, `reassignment_reason` and a field-log entry), releases the old unit, inserts the replacement order with the same priority (`dispatched`; brief defaults to the old one), deploys the new unit, and writes audit action `sena_unit_reassigned`.
+
+Success: `{ "ok": true, "order": <new row>, "previousOrder": <superseded row> }`
+
+## Error codes and HTTP responses
+
+`/api/sena` returns errors as `{ "error": "<message>", "code": "<code>", "details": { … } }`.
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `invalid_input` | 400 | Missing or invalid field, unknown action, or a stage the API does not accept |
+| `invalid_body` | 400 | Body is not a JSON object |
+| `approval_required` | 400 | Reassignment reason missing or out of range |
+| `not_authenticated` | 401 | No authenticated user (the API also returns 401 before reaching the RPC) |
+| `forbidden` | 403 | Not an active helper or admin, or database permission denied |
+| `incident_not_found` | 404 | No user-submitted report with that id |
+| `unit_not_found` | 404 | No response unit with that id |
+| `no_active_dispatch` | 404 / 409 | Field log or stage update (404), or reassignment (409), with no current order |
+| `incident_not_eligible` | 409 | Unverified, resolved or closed incident |
+| `incident_already_dispatched` | 409 | Incident already has an active order; use a reassignment |
+| `unit_unavailable` | 409 | Unit deployed, resting, or claimed by a concurrent request |
+| `stale_order` | 409 | `expectedOrderId` is not the incident's current active order |
+| `invalid_database_response` | 502 | RPC returned an unexpected shape |
+| `migration_required` | 503 | The RPC does not exist; the migration is not applied |
+| `database_error` | 500 | Any other Supabase error, with its message |
+
+### Warnings on success
+
+Dispatch (`POST`, 201) and stage updates (`PATCH`, 200) return `warnings: [{ code, step, message }]` for follow-up steps that run after the committed transaction:
+
+- `sanket_status_unchanged`: the SANKET report was `submitted` or `incoming`, so it could not be assigned.
+- `sanket_sync_failed`: `assign_sanket_report` or `transition_sanket_report` returned an error.
+- `unit_release_failed`: resolving an order could not release its unit.
+
+These used to be swallowed by a `try/catch` that never fired, because supabase-js returns errors rather than throwing them.
+
+## API changes (`api/sena/index.ts`)
+
+- `POST { action: "dispatch", incidentId, unitId, priority, missionBrief }` calls `sena_commit_assignment`. It no longer upserts on `incident_id`, which replaced orders and left the previous unit deployed.
+- `POST { action: "reassign", incidentId, expectedOrderId, newUnitId, reason, missionBrief? }` calls `sena_reassign_unit`.
+- `GET` returns `dispatches` (current and resolved orders, newest first) and `reassignedDispatches` (superseded history). Each order now includes `releasedAt`, `supersededBy` and `reassignmentReason`.
+- Field logs and stage updates target the incident's newest order that is not `reassigned`. `PATCH` rejects stage `reassigned`, and resolving releases the unit only if it is still assigned to that incident.
+- The handler is built by `createSenaHandler(authenticate)` so tests can inject authentication; the default export is unchanged for Vercel.
+
+## Reassignment workflow
+
+1. The operator views the incident and its active order (`GET /api/sena`).
+2. They choose an available replacement unit and write the reason for the change. Submitting is the human approval.
+3. The client sends `action: "reassign"` with the order id it displayed as `expectedOrderId`.
+4. If the order changed meanwhile (another reassignment, resolution), the call fails with `stale_order` and nothing changes. The operator reloads and decides again.
+5. On success the old unit is available again, the new unit is deployed, the old order stays as history linked to the new one, and the audit log records who approved it and why.
+
+There is no reassignment UI yet; the API and RPC are ready for one.
+
+## Applying the migration to staging
+
+Follow [STAGING.md](./STAGING.md) for linking and safety rules. Use a staging project only.
+
+1. Confirm the linked project is staging and check history:
+
+   ```sh
+   npx supabase migration list --linked
+   ```
+
+   Migrations through `20261112000100_sena_punarjeev_backend.sql` must already be applied.
+
+2. Run the preflight queries in the staging SQL Editor (read-only):
+
+   ```sql
+   -- Must return no rows, or the new per-unit index cannot be created.
+   select unit_id, count(*) as active_orders
+   from public.sena_dispatch_orders
+   where status <> 'resolved'
+   group by unit_id
+   having count(*) > 1;
+
+   -- Must list sena_dispatch_orders_status_check and sena_dispatch_orders_incident_id_key.
+   select conname from pg_catalog.pg_constraint
+   where conrelid = 'public.sena_dispatch_orders'::regclass;
+
+   -- Informational: units whose status disagrees with active orders (from the old upsert bug).
+   select u.id, u.status, u.assigned_incident_id
+   from public.sena_response_units u
+   where (u.status = 'deployed') <> exists (
+     select 1 from public.sena_dispatch_orders o
+     where o.unit_id = u.id and o.status <> 'resolved'
+   );
+   ```
+
+   If the first query returns rows, stop. Resolving them changes data and needs a separate, reviewed decision; this migration deliberately changes no rows. Rows from the third query don't block the migration, but those units will be refused (or wrongly offered) until an operator corrects them.
+
+3. Dry run, take a staging snapshot, then apply:
+
+   ```sh
+   npx supabase db push --linked --dry-run   # expect only 20261218000100_sena_dispatch_integrity.sql
+   npx supabase db push --linked
+   npx supabase migration list --linked
+   ```
+
+4. Verify in the SQL Editor:
+
+   ```sql
+   select proname from pg_catalog.pg_proc
+   where proname in ('sena_commit_assignment', 'sena_reassign_unit');
+   select indexname from pg_catalog.pg_indexes
+   where tablename = 'sena_dispatch_orders' and indexname like 'sena_dispatch_one_active%';
+   ```
+
+5. Deploy the matching `api/sena/index.ts` to a staging preview only after the migration is applied. Until then the new API returns `503 migration_required` for dispatches.
+
+6. Repeat the scenarios in `tests/sena-dispatch-integrity.test.mjs` with separate staging accounts (helper, admin, citizen, pending helper), including two operators dispatching the same unit at the same moment.
+
+The migration runs in one transaction. If any step fails (missing constraint, preflight violation), nothing is applied. There is no down migration; once committed, roll back by restoring the staging snapshot or with a reviewed forward-fix migration.
+
+## Tests
+
+`npm test` runs `tests/sena-dispatch-integrity.test.mjs` and `tests/sena-api-dispatch.test.mjs` against PGlite, an in-process PostgreSQL that loads every migration. `tests/support/supabaseTestDb.mjs` stubs only `auth.users`, `auth.uid()` and the Supabase roles. RPCs run as `authenticated` with a JWT subject, so grants and RLS apply.
+
+PGlite has a single connection, so two transactions cannot actually wait on each other's row locks. The tests cover the losing side of a race by injecting a competing claim between the checks and the insert, and they assert that both functions take `FOR UPDATE` locks. True parallel contention still needs to be checked against staging.

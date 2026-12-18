@@ -10,6 +10,8 @@ This guide prepares a **separate, non-production Supabase project** for manual v
 2. `20261101000200_abhedya_security_remediation.sql`
 3. `20261105000100_medha_incident_intelligence.sql`
 4. `20261105000200_medha_priority_authority.sql`
+5. `20261112000100_sena_punarjeev_backend.sql`
+6. `20261218000100_sena_dispatch_integrity.sql` (preflight checks and verification in [SENA_DISPATCH.md](./SENA_DISPATCH.md))
 
 Install the Supabase CLI locally if needed, from the repository root:
 
@@ -72,7 +74,7 @@ unset STAGING_DB_HOST
 
 `psql -W` prompts for the staging database password without including it in the command. Use the database host shown in the staging Dashboard's connection information; network-restricted projects may require their documented pooler connection details instead. If `psql` is unavailable, the Supabase Dashboard SQL Editor can run `select version();` after confirming the project is staging. Record the PostgreSQL version and the migration list in the validation notes.
 
-Expected migration order is the four filenames above. Do not assume a migration is pending: compare the linked history with the local files first. Stop if versions are missing, unexpected, or out of order; investigate rather than using `migration repair` to make the history appear consistent.
+Expected migration order is the filenames listed above. Do not assume a migration is pending: compare the linked history with the local files first. Stop if versions are missing, unexpected, or out of order; investigate rather than using `migration repair` to make the history appear consistent.
 
 ## Apply migrations to staging
 
