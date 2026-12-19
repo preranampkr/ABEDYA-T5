@@ -8,7 +8,10 @@ export const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 export const RoleSelectionPage = lazy(() => import('../pages/RoleSelectionPage'))
 export const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage'))
 export const AgentsPage = lazy(() => import('../features/agents/AgentsPage'))
+// ABHEDYA Companion: a separate application from the Command Centre.
 export const CompanionApp = lazy(() => import('../features/companion/CompanionApp'))
+export const CompanionSelect = lazy(() => import('../features/companion/CompanionSelect'))
+export const CompanionDemo = lazy(() => import('../features/companion/CompanionDemo'))
 
 // Integrated operations workspace (helpers and administrators).
 export const OpsLayout = lazy(() => import('../features/ops/OpsLayout'))

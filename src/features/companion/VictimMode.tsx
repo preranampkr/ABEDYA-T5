@@ -4,7 +4,9 @@ import {
   MapPin, Navigation, Send, ShieldAlert, Siren, Truck, Users, Utensils, Waves, Wind,
 } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
-import { companion, CompanionError, type AreaContext, type Category, type MyReport, type Need, type ReportDraft, type Urgency } from './api'
+import type { AreaContext, Category, MyReport, Need, ReportDraft, Urgency } from './api'
+import { CompanionError } from './errors'
+import { useCompanionSource } from './source'
 
 const SEVERITY: Array<{ value: Urgency; label: string; hint: string }> = [
   { value: 'critical', label: 'Life in danger', hint: 'Someone is trapped, injured or in the water' },
@@ -30,6 +32,8 @@ const NEEDS: Array<{ value: Need; label: string; icon: typeof Waves }> = [
 const TALUKS = ['Udupi', 'Brahmavar', 'Kundapura', 'Karkala', 'Kaup', 'Byndoor', 'Hebri']
 
 export default function VictimMode() {
+  const companion = useCompanionSource()
+  const demo = companion.kind === 'demo'
   const { profile } = useAuth()
   const [urgency, setUrgency] = useState<Urgency>('high')
   const [category, setCategory] = useState<Category>('flooding')
@@ -161,8 +165,8 @@ export default function VictimMode() {
           </fieldset>
 
           <div className="cmp-row">
-            <label className="cmp-field"><span>Your name</span><input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" /></label>
-            <label className="cmp-field"><span>Phone to reach you</span><input value={phone} onChange={(e) => setPhone(e.target.value)} required type="tel" autoComplete="tel" /></label>
+            <label className="cmp-field"><span>Your name{demo && <small> (optional in the demo)</small>}</span><input value={name} onChange={(e) => setName(e.target.value)} required={!demo} autoComplete="name" /></label>
+            <label className="cmp-field"><span>Phone to reach you{demo && <small> (optional in the demo)</small>}</span><input value={phone} onChange={(e) => setPhone(e.target.value)} required={!demo} type="tel" autoComplete="tel" /></label>
           </div>
 
           <div className="cmp-photo" aria-disabled="true">
@@ -228,16 +232,17 @@ function progress(r: MyReport): { reached: number; note: string | null } {
 }
 
 function MyReports({ refreshKey }: { refreshKey: string }) {
+  const companion = useCompanionSource()
   const [reports, setReports] = useState<MyReport[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => {
     try { setReports(await companion.myReports()); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load your reports') }
-  }, [])
+  }, [companion])
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0)
-    const id = window.setInterval(() => void load(), 20_000)
+    const id = window.setInterval(() => void load(), companion.pollMs)
     return () => { window.clearTimeout(first); window.clearInterval(id) }
-  }, [load, refreshKey])
+  }, [load, refreshKey, companion.pollMs])
 
   return (
     <section className="cmp-card" aria-labelledby="cmp-mine">

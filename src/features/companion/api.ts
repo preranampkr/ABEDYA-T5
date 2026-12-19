@@ -1,6 +1,8 @@
 import { apiRequest, idempotencyKeyFor } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
 import type { RaceResponse, RaceTransport } from './raceCheck'
+import { CompanionError } from './errors'
+import type { CompanionSource } from './source'
 
 // Typed client for /api/companion. Every write sends an Idempotency-Key header; an
 // identical request keeps its key until it succeeds, so retries replay.
@@ -11,8 +13,8 @@ export type Need = 'rescue' | 'medical' | 'evacuation' | 'shelter' | 'food_water
 export type FieldStatus = 'en_route' | 'on_scene' | 'rescued' | 'blocked'
 export type DatasetMode = 'live_demo' | 'replay' | 'qa'
 
-export const SUPPLY_ITEMS = ['life_jackets', 'drinking_water_litres', 'food_packets', 'first_aid_kits', 'fuel_litres', 'stretchers'] as const
-export type SupplyItem = (typeof SUPPLY_ITEMS)[number]
+import type { SupplyItem } from './supplies'
+export { SUPPLY_ITEMS, type SupplyItem } from './supplies'
 
 export interface ReportDraft {
   reportType: 'sos' | 'incident' | 'assistance'
@@ -84,17 +86,7 @@ export interface Assignment {
   field: null | { status: string; note: string | null; at: string; by: string; rescuedCount: number | null }
 }
 
-export class CompanionError extends Error {
-  readonly status: number
-  readonly code: string | null
-  readonly details: unknown
-  constructor(message: string, status: number, code: string | null, details: unknown) {
-    super(message)
-    this.status = status
-    this.code = code
-    this.details = details
-  }
-}
+export { CompanionError }
 
 /** Raw fetch that keeps the status, code and headers (apiRequest throws them away). */
 async function send(path: string, init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string }): Promise<RaceResponse> {
@@ -142,4 +134,17 @@ export const companion = {
   fieldUpdate: (u: { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }) =>
     mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
       { action: 'field_update', ...u }, JSON.stringify(['field', u])),
+}
+
+/** The authenticated API as a companion data source. */
+export const liveSource: CompanionSource = {
+  kind: 'live',
+  pollMs: 20_000,
+  serviceStatus: companion.serviceStatus,
+  health: companion.health,
+  context: companion.context,
+  myReports: companion.myReports,
+  assignments: companion.assignments,
+  submitReport: companion.submitReport,
+  fieldUpdate: companion.fieldUpdate,
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CircleAlert, CircleCheck, CircleHelp, OctagonAlert } from 'lucide-react'
-import { companion, type Health, type ServiceStatus } from './api'
+import { CircleAlert, CircleCheck, CircleHelp, FlaskConical, OctagonAlert } from 'lucide-react'
+import type { Health, ServiceStatus } from './api'
+import { useCompanionSource } from './source'
 
 const POLL_MS = 15_000
 
@@ -16,6 +17,7 @@ type State =
  * while nothing runs. An unreadable status is shown as unknown, never as healthy.
  */
 function useServiceHealth(audience: 'citizen' | 'responder') {
+  const companion = useCompanionSource()
   const [state, setState] = useState<State>({ kind: 'loading' })
   const load = useCallback(async () => {
     try {
@@ -29,7 +31,7 @@ function useServiceHealth(audience: 'citizen' | 'responder') {
     } catch (e) {
       setState({ kind: 'error', message: e instanceof Error ? e.message : 'Status unavailable' })
     }
-  }, [audience])
+  }, [audience, companion])
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0)
     const id = window.setInterval(() => void load(), POLL_MS)
@@ -41,6 +43,19 @@ function useServiceHealth(audience: 'citizen' | 'responder') {
 const AGENT_STATE: Record<string, string> = { healthy: 'connected', stale: 'stale', dead: 'no heartbeat', never: 'never connected', disabled: 'switched off' }
 
 export default function HealthIndicator({ audience }: { audience: 'citizen' | 'responder' }) {
+  const source = useCompanionSource()
+  if (source.kind === 'demo') {
+    return (
+      <div className="cmp-health is-demo" role="status">
+        <FlaskConical size={18} aria-hidden="true" />
+        <div><strong>Demo · simulated data</strong><span>Nothing here is a real emergency. Reports and updates stay in this browser and never reach responders or ABHEDYA operations.</span></div>
+      </div>
+    )
+  }
+  return <LiveHealth audience={audience} />
+}
+
+function LiveHealth({ audience }: { audience: 'citizen' | 'responder' }) {
   const state = useServiceHealth(audience)
   if (state.kind === 'loading') return <p className="cmp-health is-loading" role="status"><CircleHelp size={16} aria-hidden="true" /> Checking automation status…</p>
   if (state.kind === 'error') {

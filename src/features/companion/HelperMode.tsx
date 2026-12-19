@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   Ban, CheckCheck, ClipboardList, FlaskConical, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
 } from 'lucide-react'
-import { companion, CompanionError, SUPPLY_ITEMS, type Assignment, type DatasetMode, type FieldStatus, type SupplyItem } from './api'
+import type { Assignment, DatasetMode, FieldStatus } from './api'
+import { SUPPLY_ITEMS, type SupplyItem } from './supplies'
+import { CompanionError } from './errors'
+import { useCompanionSource } from './source'
 
 const SUPPLY_LABEL: Record<SupplyItem, string> = {
   life_jackets: 'Life jackets', drinking_water_litres: 'Drinking water (L)', food_packets: 'Food packets',
@@ -29,17 +32,18 @@ function explain(e: unknown): string {
 }
 
 export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
+  const companion = useCompanionSource()
   const [mode, setMode] = useState<DatasetMode>('live_demo')
   const [items, setItems] = useState<Assignment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async () => {
     try { setItems(await companion.assignments(mode)); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load assignments') }
-  }, [mode])
+  }, [mode, companion])
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0)
-    const id = window.setInterval(() => void load(), 15_000)
+    const id = window.setInterval(() => void load(), companion.pollMs)
     return () => { window.clearTimeout(first); window.clearInterval(id) }
-  }, [load])
+  }, [load, companion.pollMs])
 
   return (
     <div className="cmp-stack">
@@ -67,6 +71,7 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
 }
 
 function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMode; onChanged: () => Promise<void> }) {
+  const companion = useCompanionSource()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [note, setNote] = useState('')
@@ -146,6 +151,7 @@ function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMo
 }
 
 function SuppliesEditor({ a, mode, onChanged }: { a: Assignment; mode: DatasetMode; onChanged: () => Promise<void> }) {
+  const companion = useCompanionSource()
   const version = a.supplies?.version ?? 0
   const current = a.supplies?.items ?? {}
   const [draft, setDraft] = useState<Partial<Record<SupplyItem, string>>>({})
