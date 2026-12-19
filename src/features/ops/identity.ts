@@ -12,7 +12,7 @@ export const AGENT_IDENTITY: Record<string, { icon: LucideIcon; role: string; sh
 /** What an agent proposal asks a person to do, in plain words. The action type stays visible in detail views. */
 const ACTION_PHRASE: Record<string, string> = {
   'raksha.dispatch_unit': 'Send a rescue team',
-  'raksha.review_response': 'Review the response after a priority rise',
+  'raksha.review_response': 'Review the response (priority rise or blocked team)',
   'tatpar.verify_incident': 'Confirm the report is genuine',
   'tatpar.assess_incident': 'Assess severity',
   'tatpar.review_incident_priority': 'Review the incident priority',

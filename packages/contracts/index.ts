@@ -29,6 +29,7 @@ export const EVENT_TYPES = [
   'dispatch.stage_changed',
   'dispatch.resolved',
   'dispatch.reassigned',
+  'field.reported',
   'action.awaiting_approval',
   'action.escalated',
   'task.dead',
@@ -77,7 +78,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     nativeName: 'तत्पर',
     title: 'Triage and Assessment',
     responsibility: 'Computes authoritative incident priority and verifies assessed incidents.',
-    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed'],
+    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed', 'field.reported'],
     proposes: ['tatpar.assess_incident', 'tatpar.verify_incident', 'tatpar.review_incident_priority'],
   },
   RAKSHA: {
@@ -85,7 +86,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     nativeName: 'रक्षा',
     title: 'Resource Allocation and Dispatch',
     responsibility: 'Matches available response units to verified incidents and commits dispatches.',
-    consumes: ['incident.verified', 'incident.priority_changed'],
+    consumes: ['incident.verified', 'incident.priority_changed', 'field.reported'],
     proposes: ['raksha.dispatch_unit', 'raksha.review_response'],
   },
   SANDESH: {

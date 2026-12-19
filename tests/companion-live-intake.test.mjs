@@ -4,6 +4,8 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createTestDb } from './support/supabaseTestDb.mjs'
+import { runUntilIdle } from '../worker/runtime.ts'
+import { templateComposer } from '../worker/composer.ts'
 
 let t
 let admin
@@ -40,6 +42,19 @@ const field = (userId, key, args) => ok(userId, 'ops_field_update', {
   p_idempotency_key: key, p_note: null, p_rescued_count: null, p_supplies: null,
   p_expected_supplies_version: null, p_dataset_mode: 'live_demo', ...args,
 })
+function agentDb() {
+  return {
+    async rpc(name, args) {
+      const converted = Object.fromEntries(Object.entries(args).map(([key, value]) => [
+        key, Array.isArray(value) ? `{${value.map((v) => `"${String(v).replace(/"/g, '\\"')}"`).join(',')}}` : value,
+      ]))
+      const { data, error } = await t.rpc(null, name, converted, 'service_role')
+      if (error) throw new Error(`${name}: ${error.message}`)
+      return data
+    },
+  }
+}
+const runWorker = () => runUntilIdle({ db: agentDb(), composer: templateComposer, worker: 'intake-worker', log: () => {} })
 const count = async (sql, params) => (await t.query(sql, params))[0].n
 
 /** A report from an anonymous session, verified and dispatched by an administrator (no responder holds it). */
@@ -199,4 +214,44 @@ test('claims are refused without an approved dispatch, for administrators, and a
   assert.equal((await claim(helper, 'claim-missing-01', 'SNK-9999')).code, 'incident_not_found')
   const { error } = await t.rpc(helper, 'companion_claim_incident', { p_idempotency_key: 'claim-badmode-1', p_report_id: sent.reportId, p_dataset_mode: 'everything' })
   assert.ok(error, 'an unknown dataset mode is refused')
+})
+
+test('field.reported: TATPAR proposes a reassessment and RAKSHA asks a person to review a blocked team', async () => {
+  // Staging runs supervised: consequential actions wait for a person.
+  await t.query(`update public.autonomy_controls set global_mode_cap = 'supervised'`)
+  const anon = await t.createUser({ anonymous: true })
+  const { report, orderId } = await dispatchedByAdmin(anon, 'anon-agents-0001')
+  await runWorker()
+  assert.equal((await claim(helper, 'claim-agents-001', report)).ok, true)
+
+  const enRoute = await field(helper, 'field-agents-001', { p_incident_id: report, p_expected_order_id: orderId, p_status: 'en_route' })
+  assert.equal(enRoute.ok, true, JSON.stringify(enRoute))
+  const blocked = await field(helper, 'field-agents-002', { p_incident_id: report, p_expected_order_id: orderId, p_status: 'blocked', p_note: 'Landslide on the Kota road' })
+  assert.equal(blocked.ok, true, JSON.stringify(blocked))
+  await runWorker()
+
+  const actions = await t.query(
+    `select a.agent, a.action_type, a.status, a.rationale, a.args, e.payload ->> 'status' as field_status
+       from public.agent_actions a
+       join public.agent_tasks k on k.id = a.task_id
+       join public.agent_events e on e.id = k.event_id
+      where e.event_type = 'field.reported' and e.aggregate_id = $1
+      order by a.agent`, [report])
+  const tatpar = actions.filter((a) => a.agent === 'TATPAR')
+  const raksha = actions.filter((a) => a.agent === 'RAKSHA')
+  assert.deepEqual(tatpar.map((a) => a.field_status), ['blocked'], 'TATPAR ignores en route, reassesses on blocked')
+  assert.equal(tatpar[0].action_type, 'tatpar.assess_incident')
+  assert.match(tatpar[0].rationale, /Landslide on the Kota road/)
+  assert.equal(raksha.length, 1, 'RAKSHA reviews only the blocked report')
+  assert.equal(raksha[0].action_type, 'raksha.review_response')
+  assert.ok(['awaiting_approval', 'escalated'].includes(raksha[0].status), `a person decides: ${raksha[0].status}`)
+  assert.deepEqual([raksha[0].args.orderId, raksha[0].args.reason], [orderId, 'team_blocked'])
+
+  const [order] = await t.query(`select status, unit_id from public.sena_dispatch_orders where id = $1`, [orderId])
+  assert.equal(order.status, 'en_route', 'no agent changed the dispatch')
+
+  // A worker replaying the same events creates nothing new.
+  const before = await count(`select count(*)::int n from public.agent_actions`)
+  await runWorker()
+  assert.equal(await count(`select count(*)::int n from public.agent_actions`), before)
 })

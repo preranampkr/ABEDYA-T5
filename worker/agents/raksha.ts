@@ -69,6 +69,22 @@ export const raksha: Agent = {
         },
       ]
     }
+    if (task.event.type === 'field.reported') {
+      const p = task.event.payload as { reportId?: string; orderId?: string; unitId?: string; note?: string | null; blocked?: boolean; actorLabel?: string }
+      // Only a blocked team needs RAKSHA: a person decides whether to reroute, reinforce or reassign.
+      if (!p.blocked || !p.reportId || !p.orderId) return []
+      const incident = await loadIncident(db, p.reportId)
+      if (!incident || ['resolved', 'closed'].includes(incident.report.status)) return []
+      return [
+        {
+          actionType: 'raksha.review_response',
+          targetId: p.reportId,
+          args: { incidentId: incident.incident?.incidentId ?? p.reportId, orderId: p.orderId, unitId: p.unitId ?? null, reason: 'team_blocked', note: p.note ?? null },
+          rationale: `${p.actorLabel ?? 'The field team'} reported the team blocked on order ${p.orderId}: "${p.note ?? ''}". The order is unchanged; a helper should decide whether to reroute, reinforce or reassign.`,
+          idempotencyKey: `raksha.review:${p.reportId}:${task.event.id}`,
+        },
+      ]
+    }
     if (task.event.type !== 'incident.verified') return []
     const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)
     const incident = await loadIncident(db, reportId)

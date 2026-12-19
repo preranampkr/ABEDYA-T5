@@ -6,6 +6,11 @@ import { loadIncident, type Agent } from './types.ts'
  * authoritative MEDHA priority computed for it (every report keeps its own
  * assessment). Verification is proposed only for an incident's primary report;
  * the execution policy decides whether that runs automatically.
+ *
+ * A field report (field.reported) that carries information about conditions
+ * (blocked, on scene, or a note) asks for the assessment to be run again, with the
+ * field report named in the rationale. Supplies-only and "en route" reports carry
+ * no such information and are ignored.
  */
 export const tatpar: Agent = {
   name: 'TATPAR',
@@ -15,6 +20,22 @@ export const tatpar: Agent = {
     )
     const incident = await loadIncident(db, reportId)
     if (!incident || ['resolved', 'closed'].includes(incident.report.status)) return []
+
+    if (task.event.type === 'field.reported') {
+      const p = task.event.payload as { status?: string; note?: string | null; actorLabel?: string; fieldReportId?: number | string }
+      const note = typeof p.note === 'string' ? p.note.trim() : ''
+      if (!(p.status === 'blocked' || p.status === 'on_scene' || note)) return []
+      const said = note ? `: "${note}"` : ''
+      return [
+        {
+          actionType: 'tatpar.assess_incident',
+          targetId: reportId,
+          args: { reportId, fieldReportId: p.fieldReportId ?? null, fieldStatus: p.status ?? null },
+          rationale: `Field report from ${p.actorLabel ?? 'a responder'} (${String(p.status ?? 'note').replace(/_/g, ' ')})${said}. Re-running the authoritative assessment for ${reportId}.`,
+          idempotencyKey: `tatpar.assess:${reportId}:${task.event.id}`,
+        },
+      ]
+    }
 
     // incident.reported is routed to NIRIKSHA from Phase 2 on. A TATPAR task queued for it before
     // the migration is handled like incident.consolidated, so its report is still assessed.
