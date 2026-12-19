@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CircleDashed, FlaskConical, Inbox, Loader2, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CircleDashed, Clock3, FlaskConical, Inbox, Loader2, MapPinOff, Navigation, ShieldCheck } from 'lucide-react'
 import { useOps } from './OpsContext'
 import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { ops } from './data'
-import { actionStatus, ageLabel, isPendingDecision, type ActionRow, type Snapshot } from './model'
+import { actionStatus, ageLabel, decisionSla, dispatchRange, IRREVERSIBLE_ACTIONS, isPendingDecision, type ActionRow, type RangeFlag, type Snapshot } from './model'
 
 export function Panel({
   title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '', agent,
@@ -97,15 +97,15 @@ export function Filter<T extends string>({ label, value, options, onChange }: { 
   )
 }
 
-/** Link to an incident, keeping the current data scope. */
+/** Link to an incident, keeping the current dataset mode. */
 export function IncidentLink({ id, children }: { id: string; children?: ReactNode }) {
-  const { scope } = useOps()
-  return <Link className="ops-link" to={`/ops/incidents/${encodeURIComponent(id)}${scope === 'all' ? '' : `?scope=${scope}`}`}>{children ?? id}</Link>
+  const { mode } = useOps()
+  return <Link className="ops-link" to={`/ops/incidents/${encodeURIComponent(id)}${mode === 'live_demo' ? '' : `?mode=${mode}`}`}>{children ?? id}</Link>
 }
 
 /** A text prompt followed by a confirm button: every consequential human action carries a reason. */
 export function ReasonAction({
-  label, placeholder = 'Reason (recorded in the audit trail)', confirmLabel, tone = 'primary', disabled, onSubmit, children,
+  label, placeholder = 'Reason (recorded in the audit trail)', confirmLabel, tone = 'primary', disabled, onSubmit, children, warning,
 }: {
   label: string
   placeholder?: string
@@ -114,6 +114,8 @@ export function ReasonAction({
   disabled?: boolean
   onSubmit: (reason: string) => Promise<string | null>
   children?: ReactNode
+  /** Shown above the confirm button, e.g. that the step cannot be undone. */
+  warning?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
@@ -137,6 +139,7 @@ export function ReasonAction({
     >
       {children}
       <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} rows={2} required aria-label={placeholder} />
+      {warning && <p className="ops-irreversible" role="note"><AlertTriangle size={14} aria-hidden="true" /> {warning}</p>}
       <div className="ops-reason-buttons">
         <button type="submit" className={`ops-btn ops-btn-${tone}`} disabled={pending || !reason.trim()}>{pending ? 'Working…' : confirmLabel ?? label}</button>
         <button type="button" className="ops-btn ops-btn-ghost" onClick={() => { setOpen(false); setError(null) }}>Cancel</button>
@@ -150,16 +153,30 @@ const GUARD_ICON = { pass: '✓', fail: '✕', uncertain: '?' } as const
 
 /** An agent proposal awaiting a person. Approval runs the same authorised core function. */
 export function DecisionCard({ action, incidentId }: { action: ActionRow; incidentId?: string | null }) {
-  const { run, now } = useOps()
+  const { run, now, mode, snapshot } = useOps()
   const pending = isPendingDecision(action)
   const guards = action.guard_results ?? []
+  const keyFor = useIdempotencyKeys()
+  const range = dispatchRange(action)
+  const sla = pending ? decisionSla(action.created_at, now) : null
+  const unitId = (action.args as Record<string, unknown> | null)?.unitId
+  const unitName = (snapshot.units ?? []).find((u) => u.id === unitId)?.name ?? (typeof unitId === 'string' ? unitId : null)
+  const decide = (decision: 'approve' | 'reject', reason: string) =>
+    run('decide', () => ops.decideAction(action.id, decision, reason, { idempotencyKey: keyFor(`${action.id}:${decision}:${reason.trim()}`), datasetMode: mode }))
+  const irreversible = IRREVERSIBLE_ACTIONS.has(action.action_type)
+    ? action.action_type === 'raksha.dispatch_unit'
+      ? <>This sends <strong>{unitName ?? 'the proposed unit'}</strong> now. A dispatch cannot be undone: it can only be reassigned or resolved later, and every step is recorded.</>
+      : <>Approving publishes this alert record. It cannot be withdrawn, only followed by a correction.</>
+    : null
   return (
     <article className={`ops-decision ${pending ? 'ops-decision-open' : ''}`}>
       <header>
         <strong className="ops-decision-title">{actionPhrase(action.action_type)}</strong>
         <ActionStatusTag status={action.status} />
         {action.simulated && <SimTag simulated />}
+        {sla && <span className={`ops-sla is-${sla.state}`} title="Time this decision has been waiting for a person"><Clock3 size={12} aria-hidden="true" />{sla.state === 'overdue' ? 'Overdue · ' : ''}waiting {sla.minutes < 60 ? `${sla.minutes} min` : `${Math.floor(sla.minutes / 60)} h ${sla.minutes % 60} min`}</span>}
       </header>
+      {range && <RangeBadge range={range} unitName={unitName} />}
       <p className="ops-decision-target" data-agent={action.agent}>
         Proposed by <span className="ops-decision-agent">{action.agent}</span> · {ageLabel(action.created_at, now)}
         {incidentId && <> · incident <IncidentLink id={incidentId} /></>}
@@ -182,8 +199,8 @@ export function DecisionCard({ action, incidentId }: { action: ActionRow; incide
       {action.error?.code && action.status === 'failed' && <p className="ops-state-error">Failed: {action.error.message ?? action.error.code}</p>}
       {pending && (
         <div className="ops-decision-buttons">
-          <ReasonAction label="Approve" confirmLabel="Approve and run" placeholder="Why approve? (recorded)" onSubmit={(reason) => run('decide', () => ops.decideAction(action.id, 'approve', reason))} />
-          <ReasonAction label="Reject" tone="danger" placeholder="Why reject? (recorded)" onSubmit={(reason) => run('decide', () => ops.decideAction(action.id, 'reject', reason))} />
+          <ReasonAction label="Approve" confirmLabel={irreversible ? 'Approve: this cannot be undone' : 'Approve and run'} placeholder="Why approve? (recorded)" warning={irreversible} disabled={range?.kind === 'no_unit'} onSubmit={(reason) => decide('approve', reason)} />
+          <ReasonAction label="Reject" tone="danger" placeholder="Why reject? (recorded)" onSubmit={(reason) => decide('reject', reason)} />
         </div>
       )}
     </article>
@@ -205,4 +222,36 @@ export function Empty({ children }: { children: ReactNode }) {
 function AgentGlyph(agent: string) {
   const Icon = AGENT_IDENTITY[agent]?.icon
   return Icon ? <Icon size={15} className="ops-panel-glyph" aria-hidden="true" /> : null
+}
+
+/**
+ * One idempotency key per request: the same request (same signature) keeps its
+ * key, so a retry after a dropped connection replays the first result instead
+ * of running twice; a changed request gets a new key.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useIdempotencyKeys() {
+  const keys = useRef(new Map<string, string>())
+  return useCallback((signature: string) => {
+    let key = keys.current.get(signature)
+    if (!key) {
+      key = `ops-${crypto.randomUUID()}`
+      keys.current.set(signature, key)
+    }
+    return key
+  }, [])
+}
+
+/** Distance and range of a dispatch proposal, stated plainly; never inferred when unknown. */
+export function RangeBadge({ range, unitName }: { range: RangeFlag; unitName?: string | null }) {
+  if (range.kind === 'no_unit') {
+    return <p className="ops-range is-bad"><MapPinOff size={13} aria-hidden="true" /> No suitable unit is available. Assign one from the incident.</p>
+  }
+  if (range.kind === 'unknown') {
+    return <p className="ops-range is-warn"><MapPinOff size={13} aria-hidden="true" /> Distance unknown: {unitName ?? 'the unit'} or the incident has no recorded position. Confirm by radio before approving.</p>
+  }
+  if (range.kind === 'out_of_range') {
+    return <p className="ops-range is-bad"><Navigation size={13} aria-hidden="true" /> {range.km} km away: outside the {range.limitKm} km dispatch range.</p>
+  }
+  return <p className="ops-range is-ok"><Navigation size={13} aria-hidden="true" /> {range.km} km away · within the {range.limitKm} km range</p>
 }

@@ -25,21 +25,21 @@ export default function SandeshPage() {
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">SANDESH · संदेश</p>
-          <h1>Communication</h1>
-          <p>Citizen updates and public advisories, composed only from verified facts. Each logical notification is published once.</p>
+          <h1>Message drafts and audit log</h1>
+          <p>SANDESH drafts citizen updates and public advisories from verified facts and records each one once. It is an audit log: nothing on this page has been delivered to anyone.</p>
         </div>
       </header>
-      <Notice tone="warn">Messages are recorded as published, but no delivery channel is connected yet: the citizen app does not display them, and there is no SMS or push delivery. Delivery and acknowledgement receipts therefore do not exist.</Notice>
+      <Notice tone="warn"><strong>Recorded · not delivered.</strong> No SMS, push or webhook transport is connected, and the citizen app does not display these records. No citizen has received any of them, and there are no delivery or acknowledgement receipts. Warn people by radio, phone or in person.</Notice>
 
       <div className="ops-grid ops-grid-2">
-        <Panel title="Alerts and advisories" subtitle="Public messages by district" loading={loading} error={errors.messages ?? null} empty={alerts.length === 0} emptyText="No public advisories have been published.">
+        <Panel title="Advisory drafts" subtitle="Public advisories by district: recorded, not delivered" loading={loading} error={errors.messages ?? null} empty={alerts.length === 0} emptyText="No advisory has been recorded.">
           <ul className="ops-list">
             {alerts.slice(0, 10).map((m) => (
-              <li key={m.id}><div className="ops-row"><strong>{m.district}</strong> <SimTag simulated={!!m.simulation_run_id} /> <Age at={m.published_at} /></div><p>{m.body}</p></li>
+              <li key={m.id}><div className="ops-row"><strong>{m.district}</strong> <span className="ops-tag">Recorded · not delivered</span> <SimTag simulated={!!m.simulation_run_id} /> <Age at={m.published_at} /></div><p>{m.body}</p></li>
             ))}
           </ul>
         </Panel>
-        <Panel title="Messages not sent" subtitle="SANDESH proposals that were not published: failed, escalated, shadow-only or rejected" loading={loading} error={errors.actions ?? null} empty={notSent.length === 0} emptyText="Every SANDESH proposal was published.">
+        <Panel title="Drafts not recorded" subtitle="SANDESH proposals that were not recorded: failed, escalated, shadow-only or rejected" loading={loading} error={errors.actions ?? null} empty={notSent.length === 0} emptyText="Every SANDESH proposal was recorded.">
           <ul className="ops-list ops-list-compact">
             {notSent.slice(0, 30).map((a) => (
               <li key={a.id}>
@@ -48,7 +48,7 @@ export default function SandeshPage() {
               </li>
             ))}
           </ul>
-          <p className="ops-muted">Failed messages are retried by the agent runtime under its retry limits. There is no manual resend: a person cannot publish an arbitrary citizen message from here.</p>
+          <p className="ops-muted">Failed drafts are retried by the agent runtime within its retry limits. There is no manual resend, and no one can write an arbitrary citizen message from here.</p>
         </Panel>
       </div>
 
@@ -58,7 +58,7 @@ export default function SandeshPage() {
           <Filter label="Audience" value={audience} onChange={setAudience} options={[['all', 'All'], ['citizen', 'Citizens'], ['public', 'Public']]} />
         </>}>
         <table className="ops-table">
-          <thead><tr><th>Published</th><th>Audience</th><th>Incident / report</th><th>Message</th><th>Composed</th><th>Status</th></tr></thead>
+          <thead><tr><th>Recorded</th><th>Audience</th><th>Incident / report</th><th>Message</th><th>Composed</th><th>Status</th></tr></thead>
           <tbody>
             {messages.map((m) => {
               const incident = m.incident_id ?? (m.report_id ? incidentOf.get(m.report_id) : undefined)

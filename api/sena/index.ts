@@ -61,6 +61,7 @@ interface DispatchRpcResult {
   order?: DbDispatchRow
   previousOrder?: DbDispatchRow
   incidentStatus?: string
+  replayed?: boolean
   entry?: Record<string, unknown>
 }
 
@@ -100,6 +101,8 @@ export const DISPATCH_ERROR_STATUS: Record<string, number> = {
   no_active_dispatch: 409,
   stale_order: 409,
   order_closed: 409,
+  idempotency_key_reused: 409,
+  dataset_mismatch: 409,
 }
 
 class SenaRequestError extends Error {
@@ -173,6 +176,7 @@ async function callDispatchRpc(
   auth: AuthenticatedContext,
   fn:
     | 'sena_commit_assignment'
+    | 'ops_dispatch'
     | 'sena_reassign_unit'
     | 'sena_resolve_dispatch'
     | 'sena_update_dispatch_stage'
@@ -246,17 +250,30 @@ async function handleDispatch(auth: AuthenticatedContext, body: Record<string, u
 
   // The dispatcher's name is taken from their profile inside the RPC; a client-supplied
   // assignedBy label is no longer trusted.
-  const result = await callDispatchRpc(auth, 'sena_commit_assignment', {
-    p_incident_id: incidentId,
-    p_unit_id: unitId,
-    p_priority: priority,
-    p_mission_brief: missionBrief,
-  })
+  // With an idempotency key, a retry returns the first order instead of dispatching again,
+  // and the dataset mode stops a live screen dispatching test or replay records.
+  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : null
+  const result = idempotencyKey
+    ? await callDispatchRpc(auth, 'ops_dispatch', {
+      p_idempotency_key: idempotencyKey,
+      p_incident_id: incidentId,
+      p_unit_id: unitId,
+      p_priority: priority,
+      p_mission_brief: missionBrief,
+      p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
+    })
+    : await callDispatchRpc(auth, 'sena_commit_assignment', {
+      p_incident_id: incidentId,
+      p_unit_id: unitId,
+      p_priority: priority,
+      p_mission_brief: missionBrief,
+    })
   // The RPC advances the SANKET report in the same transaction, so there is nothing
   // left to sync here. warnings stays in the response for client compatibility.
   sendJson(res, 201, {
     order: mapDispatch(result.order as DbDispatchRow),
     incidentStatus: result.incidentStatus,
+    replayed: result.replayed === true,
     warnings: [] as SenaWarning[],
   })
 }

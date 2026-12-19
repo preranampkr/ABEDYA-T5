@@ -123,7 +123,7 @@ test('the timeline covers every source for the incident and nothing else, newest
 test('agent summaries, freshness and district risk', () => {
   const now = Date.parse(at(10))
   const s = { ...snapshot(), agents: [
-    { agent: 'NIRIKSHA', native_name: 'n', enabled: true, last_heartbeat_at: at(9), last_worker: 'w' },
+    { agent: 'NIRIKSHA', native_name: 'n', enabled: true, last_heartbeat_at: at(9.75), last_worker: 'w' },
     { agent: 'TATPAR', native_name: 't', enabled: true, last_heartbeat_at: at(-60), last_worker: 'w' },
   ], tasks: [{ id: 1, agent: 'RAKSHA', event_id: 1, status: 'dead', attempt: 5, max_attempts: 5, last_error: 'x', simulation_run_id: null, created_at: at(0), updated_at: at(0) }] }
   const agents = summariseAgents(s, now)
@@ -182,7 +182,7 @@ test('the chamber reports a stopped worker honestly and moves nothing without a 
   // Live worker, recent records: these and only these travel.
   const liveSnap = {
     ...s,
-    agents: s.agents.map((a) => ({ ...a, last_heartbeat_at: at(29) })),
+    agents: s.agents.map((a) => ({ ...a, last_heartbeat_at: at(29.75) })),
     tasks: [
       { id: 2, agent: 'TATPAR', event_id: 1, status: 'running', attempt: 1, max_attempts: 5, last_error: null, simulation_run_id: null, created_at: at(28), updated_at: at(29) },
       { id: 3, agent: 'SANDESH', event_id: 1, status: 'succeeded', attempt: 1, max_attempts: 5, last_error: null, simulation_run_id: 'run-1', created_at: at(1), updated_at: at(2) },
@@ -201,4 +201,33 @@ test('the chamber reports a stopped worker honestly and moves nothing without a 
   // A disabled agent says so even when the worker runs.
   const disabled = chamberState({ ...liveSnap, agents: liveSnap.agents.map((a) => a.agent === 'RAKSHA' ? { ...a, enabled: false } : a) }, now)
   assert.equal(disabled.agents.find((a) => a.agent === 'RAKSHA').state, 'disabled')
+})
+
+test('dispatch proposals state distance and range plainly, never guessing', async () => {
+  const { dispatchRange } = await import('../src/features/ops/model.ts')
+  const action = (args, guard) => ({ action_type: 'raksha.dispatch_unit', args, guard_results: guard ? [guard] : [] })
+  assert.deepEqual(dispatchRange(action({ unitId: 'U1', proposedDistanceKm: 12.4 }, { guard: 'within_range', result: 'pass', detail: { distanceKm: 12.4, maximumKm: 80 } })),
+    { kind: 'in_range', km: 12.4, limitKm: 80 })
+  assert.deepEqual(dispatchRange(action({ unitId: 'U1' }, { guard: 'within_range', result: 'fail', detail: { distanceKm: 104.9, maximumKm: 80 } })),
+    { kind: 'out_of_range', km: 104.9, limitKm: 80 })
+  assert.deepEqual(dispatchRange(action({ unitId: 'U1', proposedDistanceKm: null }, { guard: 'within_range', result: 'uncertain', detail: { distanceKm: null, maximumKm: 80 } })),
+    { kind: 'unknown', limitKm: 80 })
+  assert.deepEqual(dispatchRange(action({ unitId: null })), { kind: 'no_unit' })
+  assert.equal(dispatchRange({ action_type: 'tatpar.verify_incident', args: {}, guard_results: [] }), null)
+})
+
+test('held decisions age from fresh to waiting to overdue', async () => {
+  const { decisionSla } = await import('../src/features/ops/model.ts')
+  const now = Date.parse('2026-12-19T12:00:00Z')
+  assert.deepEqual(decisionSla('2026-12-19T11:55:00Z', now), { minutes: 5, state: 'fresh' })
+  assert.deepEqual(decisionSla('2026-12-19T11:40:00Z', now), { minutes: 20, state: 'waiting' })
+  assert.deepEqual(decisionSla('2026-12-19T07:00:00Z', now), { minutes: 300, state: 'overdue' })
+})
+
+test('the server health verdict overrides a fresh-looking heartbeat', () => {
+  const now = Date.parse(at(10))
+  const s = { ...snapshot(), agents: [{ agent: 'NIRIKSHA', native_name: 'n', enabled: true, last_heartbeat_at: at(9.9), last_worker: 'w' }],
+    health: { agents: [{ agent: 'NIRIKSHA', state: 'dead' }] } }
+  assert.equal(summariseAgents(s, now)[0].heartbeat, 'stale', 'the client clock never upgrades a dead worker')
+  assert.equal(summariseAgents({ ...s, health: null }, now)[0].heartbeat, 'live', 'without a verdict the same 30 s TTL applies')
 })

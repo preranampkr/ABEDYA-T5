@@ -32,6 +32,8 @@ const STATUS_BY_CODE: Record<string, number> = {
   agent_not_found: 404,
   policy_not_found: 404,
   action_not_pending: 409,
+  idempotency_key_reused: 409,
+  dataset_mismatch: 409,
 }
 
 async function callRpc(db: SupabaseClient, fn: string, args: Record<string, unknown>, res: ServerResponse) {
@@ -100,6 +102,17 @@ async function handlePost(ctx: AuthenticatedContext, req: IncomingMessage, res: 
 
   switch (body.operation) {
     case 'decide':
+      // With an idempotency key, a retried request returns the first response instead of
+      // running again, and the dataset mode stops live screens acting on test or replay data.
+      if (typeof body.idempotencyKey === 'string') {
+        return callRpc(ctx.db, 'ops_decide_action', {
+          p_idempotency_key: body.idempotencyKey,
+          p_action_id: body.actionId,
+          p_decision: body.decision,
+          p_reason: reason,
+          p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
+        }, res)
+      }
       return callRpc(ctx.db, 'agent_decide_action', {
         p_action_id: body.actionId,
         p_decision: body.decision,

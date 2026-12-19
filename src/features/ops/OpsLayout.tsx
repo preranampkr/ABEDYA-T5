@@ -1,11 +1,10 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Menu, Radio, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
+import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Radio, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
-import Noise from './vendor/react-bits/Noise'
 import { OpsProvider, useOps } from './OpsContext'
-import { ageLabel, freshness, isPendingDecision, type Scope } from './model'
+import { ageLabel, freshness, isPendingDecision, type DatasetMode } from './model'
 import './ops.css'
 
 const NAV = [
@@ -13,8 +12,9 @@ const NAV = [
   { to: '/ops/niriksha', label: 'NIRIKSHA', sub: 'Incoming reports', icon: Eye },
   { to: '/ops/tatpar', label: 'TATPAR', sub: 'Incident severity', icon: Brain },
   { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
-  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Alerts and advisories', icon: Radio },
   { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Automation and approvals', icon: Bot },
+  // Demoted: SANDESH records drafts only until a real delivery transport exists.
+  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Message drafts · not delivered', icon: Radio },
 ]
 
 function Freshness() {
@@ -34,32 +34,68 @@ function Freshness() {
   )
 }
 
-function ScopeSwitch() {
-  const { scope, setScope } = useOps()
-  const options: Array<[Scope, string]> = [['all', 'All records'], ['real', 'Real only'], ['simulated', 'Simulated only']]
+/**
+ * The server-derived automation state. Whenever heartbeats are stale or dead the
+ * screen says so in a banner that cannot be dismissed: it never shows the
+ * configured "automatic" mode while nothing is running.
+ */
+function HealthBanner() {
+  const { snapshot, errors } = useOps()
+  const health = snapshot.health
+  if (errors.health) {
+    return <p className="ops-banner ops-banner-bad" role="alert"><strong>Automation state unknown.</strong> The system health check failed, so treat automation as stopped and act directly.</p>
+  }
+  if (!health || health.automationLive) return null
+  const manual = health.effectiveMode === 'manual'
   return (
-    <div className="ops-scope" role="group" aria-label="Record scope">
-      {options.map(([value, label]) => (
-        <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)} className={scope === value ? 'is-on' : undefined}>{label}</button>
+    <div className={`ops-health-banner ${manual ? 'is-manual' : 'is-degraded'}`} role="alert">
+      <strong>{manual ? 'Manual mode' : 'Degraded'}</strong>
+      <span>{health.reason}</span>
+      {health.configuredCap && <span className="ops-health-cap">Configured: {health.configuredCap} (not in effect)</span>}
+    </div>
+  )
+}
+
+function ScopeSwitch() {
+  const { mode, setMode, hidden } = useOps()
+  const options: Array<[DatasetMode, string, string]> = [
+    ['live_demo', 'Live', 'Live records only. Staging test data and simulations are excluded.'],
+    ['replay', 'Replay', 'Simulated scenarios only, such as the Udupi flood replay.'],
+    ['qa', 'QA: all data', 'Everything, including staging validation records. For testing only.'],
+  ]
+  const hiddenCount = hidden.reports + hidden.units
+  return (
+    <div className="ops-scope" role="group" aria-label="Dataset">
+      {options.map(([value, label, title]) => (
+        <button key={value} type="button" aria-pressed={mode === value} title={title} onClick={() => setMode(value)} className={mode === value ? `is-on is-${value}` : undefined}>{label}</button>
       ))}
+      {hiddenCount > 0 && <span className="ops-scope-hidden" title="Staging validation records are hidden outside QA mode.">{hiddenCount} test records hidden</span>}
     </div>
   )
 }
 
 function Shell() {
-  const { role, snapshot, scope, fatalError, refresh } = useOps()
+  const { role, snapshot, mode, fatalError, refresh } = useOps()
   const { signOut, profile } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
   const decisions = (snapshot.actions ?? []).filter(isPendingDecision).length
-  const query = scope === 'all' ? '' : `?scope=${scope}`
+  const query = mode === 'live_demo' ? '' : `?mode=${mode}`
+  // Kiosk: ?kiosk=1 hides navigation for a wall display and asks for browser fullscreen.
+  const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
+  const setKiosk = (on: boolean) => {
+    const params = new URLSearchParams(location.search)
+    if (on) params.set('kiosk', '1'); else params.delete('kiosk')
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : '' }, { replace: true })
+    if (on) void document.documentElement.requestFullscreen?.().catch(() => undefined)
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+  }
   const items = role === 'admin' ? [...NAV, { to: '/ops/admin', label: 'ADMINISTRATION', sub: 'Access and audit', icon: ShieldCheck }] : NAV
 
   return (
-    <div className="ops-app">
-      {/* Static film grain (React Bits Noise at 0 fps: texture only, no motion). */}
-      <Noise fixed fps={0} opacity={0.045} blendMode="overlay" zIndex={0} />
+    <div className={`ops-app ${kiosk ? 'is-kiosk' : ''}`}>
+      {kiosk && <button type="button" className="ops-btn ops-btn-neutral ops-kiosk-exit" onClick={() => setKiosk(false)}><Minimize2 size={15} aria-hidden="true" /> Exit wall display</button>}
       <aside className={`ops-sidebar ${open ? 'is-open' : ''}`} aria-label="Operations navigation">
         <div className="ops-sidebar-head">
           <Link to="/ops" className="ops-brand-row" aria-label="ABHEDYA operations home">
@@ -95,7 +131,9 @@ function Shell() {
           <span className="ops-topbar-title">ABHEDYA · Flood response operations</span>
           <ScopeSwitch />
           <Freshness />
+          <button type="button" className="ops-icon-btn" onClick={() => setKiosk(true)} aria-label="Wall display: full screen without navigation" title="Wall display"><Maximize2 size={16} /></button>
         </header>
+        <HealthBanner />
         {!isSupabaseConfigured && <p className="ops-banner ops-banner-bad">Supabase is not configured: no live data is available in this environment.</p>}
         {fatalError && (
           <p className="ops-banner ops-banner-bad" role="alert">

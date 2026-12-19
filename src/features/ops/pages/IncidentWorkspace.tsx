@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Clock, MapPin, Users as People } from 'lucide-react'
-import SpotlightCard from '../vendor/react-bits/SpotlightCard'
 import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
   ageLabel, buildTimeline, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
-import { ActionStatusTag, Age, DecisionCard, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag } from '../ui'
+import { ActionStatusTag, Age, DecisionCard, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
 const PRIORITIES: Priority[] = ['critical', 'high', 'medium', 'low']
 
@@ -66,8 +65,8 @@ export default function IncidentWorkspace() {
 }
 
 function BackLink() {
-  const { scope } = useOps()
-  return <Link className="ops-back" to={`/ops${scope === 'all' ? '' : `?scope=${scope}`}`}><ArrowLeft size={14} aria-hidden="true" /> Command Centre</Link>
+  const { mode } = useOps()
+  return <Link className="ops-back" to={`/ops${mode === 'live_demo' ? '' : `?mode=${mode}`}`}><ArrowLeft size={14} aria-hidden="true" /> Command Centre</Link>
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +259,8 @@ function OrderCard({ order, incidentPriority }: { order: OrderRow; incidentPrior
 }
 
 function RakshaPanel({ incident }: { incident: IncidentView }) {
-  const { run, snapshot, role } = useOps()
+  const { run, snapshot, role, mode } = useOps()
+  const keyFor = useIdempotencyKeys()
   const units = (snapshot.units ?? []).filter((u) => u.status === 'available' && (u.simulation_run_id ?? null) === (incident.row.simulation_run_id ?? null))
   const primary = incident.primary
   const [unitId, setUnitId] = useState('')
@@ -277,9 +277,12 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
       {canDispatch && units.length > 0 && primary && (
         <>
           <h3 className="ops-h3">Dispatch a unit</h3>
-          <ReasonAction label="Dispatch" placeholder="Mission brief for the unit" confirmLabel="Commit dispatch" onSubmit={(brief) => {
+          <ReasonAction label="Dispatch" placeholder="Mission brief for the unit" confirmLabel="Commit dispatch: this cannot be undone"
+            warning={<>A dispatch cannot be undone. The unit is committed now; later changes are a reassignment or a resolution, both recorded.</>}
+            onSubmit={(brief) => {
             if (!unitId) return Promise.resolve('Choose a unit first.')
-            return run('dispatch', () => ops.dispatch(primary.membership.report_id, unitId, priority, brief))
+            return run('dispatch', () => ops.dispatch(primary.membership.report_id, unitId, priority, brief,
+              { idempotencyKey: keyFor(`${primary.membership.report_id}:${unitId}:${priority}:${brief.trim()}`), datasetMode: mode }))
           }}>
             <div className="ops-row">
               <label className="ops-filter"><span>Unit</span>
@@ -326,7 +329,7 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
   const messages = incident.messages.slice().sort((a, b) => b.published_at.localeCompare(a.published_at))
   const failed = incident.actions.filter((a) => a.agent === 'SANDESH' && a.status !== 'executed')
   return (
-    <Panel agent="SANDESH" title="SANDESH communications" subtitle="Messages published to the citizens in this incident" empty={messages.length === 0 && failed.length === 0} emptyText="No messages have been published for this incident.">
+    <Panel agent="SANDESH" title="SANDESH message drafts" subtitle="Recorded · not delivered: no SMS, push or webhook transport is connected" empty={messages.length === 0 && failed.length === 0} emptyText="No message has been recorded for this incident.">
       <ul className="ops-list">
         {messages.map((m) => (
           <li key={m.id}>
@@ -389,8 +392,7 @@ function IncidentHero({ incident }: { incident: IncidentView }) {
   const place = [incident.location?.label, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'
   const analysis = incident.primary?.report?.analysis
   return (
-    <SpotlightCard className="ops-spot" spotlightColor="rgba(255, 255, 255, 1)" intensity={0.04} borderGlow={0.3} spotlightSize={520}
-      style={{ ['--spotlight-card-surface' as string]: 'var(--ink-2)', ['--spotlight-card-border' as string]: 'rgba(255, 255, 255, 0.06)' } as React.CSSProperties}>
+    <div className="ops-spot ops-plain-card">
       <header className="ops-hero">
         <div>
           <p className="ops-row">
@@ -411,6 +413,6 @@ function IncidentHero({ incident }: { incident: IncidentView }) {
           <div><dt>Unit</dt><dd className="ops-hero-unit">{incident.activeOrder ? incident.activeOrder.unit_name : 'None assigned'}</dd></div>
         </dl>
       </header>
-    </SpotlightCard>
+    </div>
   )
 }

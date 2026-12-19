@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../app/AuthContext'
 import { loadSnapshot, type LoadResult } from './data'
-import { buildIncidents, EMPTY_SNAPSHOT, type IncidentView, type Scope, type Snapshot } from './model'
+import { buildIncidents, EMPTY_SNAPSHOT, isolateSnapshot, scopeOf, type DatasetMode, type IncidentView, type Scope, type Snapshot } from './model'
 
 const REFRESH_MS = 30_000
 
@@ -14,8 +14,13 @@ interface OpsState {
   loading: boolean
   fatalError: string | null
   now: number
+  /** Which dataset this screen shows: live (default), a replay, or everything for QA. */
+  mode: DatasetMode
+  setMode: (mode: DatasetMode) => void
+  /** The real/simulated scope implied by the mode. */
   scope: Scope
-  setScope: (scope: Scope) => void
+  /** Staging validation fixtures removed from this view (always 0 in QA mode). */
+  hidden: { reports: number; units: number }
   refresh: () => Promise<void>
   /** Runs an authorised mutation, then reloads. Returns an error message or null. */
   run: (label: string, fn: () => Promise<unknown>) => Promise<string | null>
@@ -36,23 +41,27 @@ export function OpsProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams()
   const inFlight = useRef(false)
 
-  const scopeParam = params.get('scope')
-  const scope: Scope = scopeParam === 'real' || scopeParam === 'simulated' ? scopeParam : 'all'
-  const setScope = useCallback((next: Scope) => {
+  const modeParam = params.get('mode')
+  const mode: DatasetMode = modeParam === 'replay' || modeParam === 'qa' ? modeParam : 'live_demo'
+  const scope = scopeOf(mode)
+  const setMode = useCallback((next: DatasetMode) => {
     setParams((current) => {
       const copy = new URLSearchParams(current)
-      if (next === 'all') copy.delete('scope')
-      else copy.set('scope', next)
+      copy.delete('scope')
+      if (next === 'live_demo') copy.delete('mode')
+      else copy.set('mode', next)
       return copy
     }, { replace: true })
   }, [setParams])
+  const modeRef = useRef(mode)
+  useLayoutEffect(() => { modeRef.current = mode }, [mode])
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return
     inFlight.current = true
     setLoading(true)
     try {
-      const next = await loadSnapshot()
+      const next = await loadSnapshot(modeRef.current)
       setResult(next)
       setLoadedAt(Date.now())
       setFatalError(null)
@@ -78,6 +87,9 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
+  // A new dataset mode needs new server figures.
+  useEffect(() => { void refresh() }, [mode, refresh])
+
   const run = useCallback(async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label)
     try {
@@ -91,17 +103,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
 
-  const incidents = useMemo(() => buildIncidents(result.snapshot), [result.snapshot])
+  const isolated = useMemo(() => isolateSnapshot(result.snapshot, mode), [result.snapshot, mode])
+  const incidents = useMemo(() => buildIncidents(isolated.snapshot), [isolated.snapshot])
   const value: OpsState = {
-    snapshot: result.snapshot,
+    snapshot: isolated.snapshot,
     errors: result.errors,
     incidents,
     loadedAt,
     loading,
     fatalError,
     now,
+    mode,
+    setMode,
     scope,
-    setScope,
+    hidden: isolated.hidden,
     refresh,
     run,
     busy,

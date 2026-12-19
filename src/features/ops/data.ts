@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type Priority, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type DatasetMode, type Priority, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -31,7 +31,7 @@ export interface LoadResult {
 }
 
 /** Loads every section independently: one failing section never hides the others. */
-export async function loadSnapshot(): Promise<LoadResult> {
+export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<LoadResult> {
   const db = client()
   const sections: Array<Section<keyof Snapshot>> = [
     ['reports', db.rpc('get_medha_incidents')],
@@ -54,6 +54,8 @@ export async function loadSnapshot(): Promise<LoadResult> {
     ['observations', db.from('niriksha_observations').select('*').order('observed_at', { ascending: false }).limit(100)],
     ['risks', db.from('niriksha_risk_assessments').select('*').order('assessed_at', { ascending: false }).limit(100)],
     ['runs', db.from('simulation_runs').select('*').order('started_at', { ascending: false }).limit(20)],
+    ['situation', db.rpc('ops_situation_summary', { p_mode: mode, p_replay_run_id: null })],
+    ['health', db.rpc('ops_system_health')],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>
@@ -67,7 +69,7 @@ export async function loadSnapshot(): Promise<LoadResult> {
       snapshot[key] = null
       errors[key] = outcome.value.error.message
     } else {
-      snapshot[key] = outcome.value.data ?? (key === 'controls' ? null : [])
+      snapshot[key] = outcome.value.data ?? (key === 'controls' || key === 'situation' || key === 'health' ? null : [])
     }
   })
   if (Array.isArray(snapshot.analyses)) snapshot.analyses = latestAssessments(snapshot.analyses as AssessedEvent[])
@@ -104,10 +106,13 @@ const requireReason = (reason: string, what = 'a reason') => {
   return reason.trim()
 }
 
+/** Sent with every approval and dispatch: a retry with the same key replays the first response. */
+export interface MutationGuard { idempotencyKey: string; datasetMode: DatasetMode }
+
 export const ops = {
   // Agent decisions and controls (the executor re-checks roles, guards and state).
-  decideAction: (actionId: string, decision: 'approve' | 'reject', reason: string) =>
-    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'decide', actionId, decision, reason: requireReason(reason) }) }),
+  decideAction: (actionId: string, decision: 'approve' | 'reject', reason: string, guard: MutationGuard) =>
+    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'decide', actionId, decision, reason: requireReason(reason), ...guard }) }),
   cancelAction: (actionId: string, reason: string) =>
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'cancel', actionId, reason: requireReason(reason) }) }),
   setPolicy: (actionType: string, modeReal: string, modeSimulated: string, reason: string) =>
@@ -118,8 +123,8 @@ export const ops = {
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'set_agent_enabled', agent, enabled, reason: requireReason(reason) }) }),
 
   // RAKSHA (dispatch functions lock, validate and audit server-side).
-  dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string) =>
-    apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief') }) }),
+  dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string, guard: MutationGuard) =>
+    apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief'), ...guard }) }),
   reassign: (reportId: string, expectedOrderId: string, newUnitId: string, reason: string) =>
     apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'reassign', incidentId: reportId, expectedOrderId, newUnitId, reason: requireReason(reason) }) }),
 

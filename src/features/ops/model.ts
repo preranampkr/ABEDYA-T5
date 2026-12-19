@@ -198,6 +198,27 @@ export interface PolicyRow { action_type: string; agent: string; description: st
 export interface ControlsRow { global_mode_cap: string; reason: string | null; set_at: string }
 export interface ObservationRow { id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null }
 export interface RiskRow { id: string; observation_id: string; district: string; level: string; score: number; reasons: unknown; algorithm_version: string; simulation_run_id: string | null; assessed_at: string }
+export interface SituationSummary {
+  mode: string
+  computedAt: string
+  incidents: { open: number; critical: number; high: number; medium: number; low: number; unassessed: number }
+  units: { total: number; available: number; deployed: number; maintenance: number }
+  activeOrders: number
+  pendingDecisions: number
+  excluded: { testFixtures: number; simulation: number; live: number }
+  invariant: { ok: boolean; unitsBalance: boolean; ordersWithinDeployed: boolean; unitsWithOrderNotDeployed: string[] }
+}
+export type AgentLiveness = 'healthy' | 'stale' | 'dead' | 'never' | 'disabled'
+export interface SystemHealth {
+  checkedAt: string
+  ttl: { healthySeconds: number; deadSeconds: number }
+  configuredCap: string | null
+  /** The configured cap only while every enabled agent is healthy; otherwise degraded or manual. */
+  effectiveMode: 'automatic' | 'supervised' | 'shadow' | 'degraded' | 'manual'
+  automationLive: boolean
+  reason: string | null
+  agents: Array<{ agent: string; enabled: boolean; lastHeartbeatAt: string | null; lastWorker: string | null; ageSeconds: number | null; state: AgentLiveness }>
+}
 export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null }
 
 /** Everything the workspace loads in one refresh. Sections that failed are null. */
@@ -220,12 +241,16 @@ export interface Snapshot {
   observations: ObservationRow[] | null
   risks: RiskRow[] | null
   runs: SimulationRunRow[] | null
+  /** Server-computed figures for the current dataset mode (public.ops_situation_summary). */
+  situation: SituationSummary | null
+  /** Server-derived worker health (public.ops_system_health). */
+  health: SystemHealth | null
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null,
+  controls: null, observations: null, risks: null, runs: null, situation: null, health: null,
 }
 
 // ---------------------------------------------------------------------------
@@ -435,7 +460,7 @@ export function buildTimeline(incident: IncidentView, events: EventRow[]): Timel
     for (const log of o.field_logs ?? []) entries.push({ at: log.at, kind: 'field_log', title: log.stage ? `Field update: ${log.stage.replace(/_/g, ' ')}` : 'Field log', detail: log.text, actor: log.by, tone: 'neutral', simulated: sim })
   }
   for (const m of incident.messages) {
-    entries.push({ at: m.published_at, kind: 'message', title: `SANDESH ${m.audience} message published`, detail: m.body, actor: m.composed_by === 'llm' ? 'SANDESH (LLM-composed)' : 'SANDESH (template)', tone: 'neutral', simulated: m.simulation_run_id !== null })
+    entries.push({ at: m.published_at, kind: 'message', title: `SANDESH ${m.audience} message recorded (not delivered)`, detail: m.body, actor: m.composed_by === 'llm' ? 'SANDESH (LLM-composed)' : 'SANDESH (template)', tone: 'neutral', simulated: m.simulation_run_id !== null })
   }
   return entries.sort((a, b) => b.at.localeCompare(a.at))
 }
@@ -460,8 +485,13 @@ export interface AgentSummary {
 
 export const AGENT_ORDER = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'] as const
 
-export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 120_000): AgentSummary[] {
+/**
+ * Per-agent summary. Liveness comes from the server (ops_system_health) when it is
+ * loaded; the fallback uses the same 30 s healthy TTL so the two never disagree.
+ */
+export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 30_000): AgentSummary[] {
   const rows = new Map((s.agents ?? []).map((a) => [a.agent, a]))
+  const server = new Map((s.health?.agents ?? []).map((a) => [a.agent, a.state]))
   return AGENT_ORDER.map((agent) => {
     const row = rows.get(agent)
     const tasks = (s.tasks ?? []).filter((t) => t.agent === agent)
@@ -471,7 +501,9 @@ export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 120_000
       agent,
       nativeName: row?.native_name ?? '',
       enabled: row?.enabled ?? false,
-      heartbeat: beat === null ? 'never' : now - beat <= liveWithinMs ? 'live' : 'stale',
+      heartbeat: server.has(agent)
+        ? (server.get(agent) === 'healthy' ? 'live' : server.get(agent) === 'never' ? 'never' : 'stale')
+        : beat === null ? 'never' : now - beat <= liveWithinMs ? 'live' : 'stale',
       lastHeartbeatAt: row?.last_heartbeat_at ?? null,
       pending: tasks.filter((t) => t.status === 'pending').length,
       running: tasks.filter((t) => t.status === 'running').length,
@@ -687,4 +719,129 @@ export function chamberState(s: Snapshot, now: number, scope: Scope = 'all', win
     latestChain,
     windowMinutes,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Dataset isolation (mirrors public.ops_dataset_of / ops_dataset_visible)
+// ---------------------------------------------------------------------------
+
+/** live_demo: live records only. replay: simulations only. qa: everything, including staging fixtures. */
+export type DatasetMode = 'live_demo' | 'replay' | 'qa'
+export type Dataset = 'live' | 'test_fixture' | 'simulation'
+
+export const DATASET_MODES: DatasetMode[] = ['live_demo', 'replay', 'qa']
+
+/** Same rule as public.ops_dataset_of: derived from the run id, the id and the label, never stored. */
+export function datasetOf(simulationRunId: string | null | undefined, id: string | null | undefined, label: string | null | undefined): Dataset {
+  if (simulationRunId) return 'simulation'
+  const l = label ?? ''
+  if ((id ?? '').startsWith('UNIT-STGTEST-') || l.startsWith('[STAGING TEST]') || l.startsWith('[STG]')) return 'test_fixture'
+  return 'live'
+}
+
+/** The real/simulated scope each dataset mode implies. */
+export function scopeOf(mode: DatasetMode): Scope {
+  return mode === 'live_demo' ? 'real' : mode === 'replay' ? 'simulated' : 'all'
+}
+
+export interface Isolated { snapshot: Snapshot; hidden: { reports: number; units: number } }
+
+/**
+ * Removes staging validation fixtures, and everything that refers to them, from
+ * a snapshot unless the screen is explicitly in QA mode. Simulated records are
+ * separated afterwards by the scope (scopeOf). Applied once, at load, so no
+ * screen can count or act on a fixture by accident.
+ */
+export function isolateSnapshot(s: Snapshot, mode: DatasetMode): Isolated {
+  if (mode === 'qa') return { snapshot: s, hidden: { reports: 0, units: 0 } }
+  const fixtureReports = new Set((s.reports ?? []).filter((r) => datasetOf(null, r.id, r.summary) === 'test_fixture').map((r) => r.id))
+  const fixtureUnits = new Set((s.units ?? []).filter((u) => datasetOf(u.simulation_run_id, u.id, u.name) === 'test_fixture').map((u) => u.id))
+  if (fixtureReports.size === 0 && fixtureUnits.size === 0) return { snapshot: s, hidden: { reports: 0, units: 0 } }
+
+  const membershipReport = new Map((s.memberships ?? []).map((m) => [m.id, m.report_id]))
+  const fixtureIncidents = new Set((s.incidents ?? [])
+    .filter((i) => fixtureReports.has(membershipReport.get(i.primary_membership_id) ?? ''))
+    .map((i) => i.id))
+  const fixtureOrders = new Set((s.orders ?? [])
+    .filter((o) => fixtureReports.has(o.incident_id) || fixtureUnits.has(o.unit_id))
+    .map((o) => o.id))
+  const touches = (id: string | null | undefined) => !!id && (fixtureReports.has(id) || fixtureIncidents.has(id) || fixtureUnits.has(id) || fixtureOrders.has(id))
+  const fixtureEvents = new Set((s.events ?? []).filter((e) => touches(e.aggregate_id)).map((e) => e.id))
+  const keep = <T,>(rows: T[] | null, drop: (row: T) => boolean) => (rows === null ? null : rows.filter((row) => !drop(row)))
+
+  return {
+    hidden: { reports: fixtureReports.size, units: fixtureUnits.size },
+    snapshot: {
+      ...s,
+      reports: keep(s.reports, (r) => fixtureReports.has(r.id)),
+      analyses: keep(s.analyses, (a) => fixtureReports.has(a.report_id)),
+      incidents: keep(s.incidents, (i) => fixtureIncidents.has(i.id)),
+      memberships: keep(s.memberships, (m) => fixtureReports.has(m.report_id) || fixtureIncidents.has(m.incident_id)),
+      candidates: keep(s.candidates, (c) => fixtureReports.has(c.report_id) || touches(c.matched_report_id) || fixtureIncidents.has(c.incident_id)),
+      orders: keep(s.orders, (o) => fixtureOrders.has(o.id)),
+      links: keep(s.links, (l) => fixtureOrders.has(l.order_id) || fixtureIncidents.has(l.incident_id)),
+      units: keep(s.units, (u) => fixtureUnits.has(u.id)),
+      actions: keep(s.actions, (a) => touches(a.target_id) || touches(String((a.args as Record<string, unknown> | null)?.unitId ?? ''))),
+      events: keep(s.events, (e) => fixtureEvents.has(e.id)),
+      messages: keep(s.messages, (m) => touches(m.report_id)),
+      tasks: keep(s.tasks, (t) => fixtureEvents.has(t.event_id)),
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Decision facts shown before a person commits
+// ---------------------------------------------------------------------------
+
+export type RangeFlag =
+  | { kind: 'in_range'; km: number; limitKm: number }
+  | { kind: 'out_of_range'; km: number; limitKm: number }
+  | { kind: 'unknown'; limitKm: number | null }
+  | { kind: 'no_unit' }
+
+/** Distance and range of a RAKSHA dispatch proposal, from its args and the server's within_range guard. */
+export function dispatchRange(action: Pick<ActionRow, 'action_type' | 'args' | 'guard_results'>): RangeFlag | null {
+  if (action.action_type !== 'raksha.dispatch_unit') return null
+  const args = (action.args ?? {}) as Record<string, unknown>
+  if (!args.unitId) return { kind: 'no_unit' }
+  const guard = (action.guard_results ?? []).find((g) => g.guard === 'within_range')
+  const detail = (guard?.detail ?? {}) as { distanceKm?: number | null; maximumKm?: number | null }
+  const limit = typeof detail.maximumKm === 'number' ? detail.maximumKm : null
+  const km = typeof detail.distanceKm === 'number' ? detail.distanceKm
+    : typeof args.proposedDistanceKm === 'number' ? args.proposedDistanceKm : null
+  if (km === null) return { kind: 'unknown', limitKm: limit }
+  if (limit !== null && km > limit) return { kind: 'out_of_range', km, limitKm: limit }
+  return { kind: 'in_range', km, limitKm: limit ?? 80 }
+}
+
+export type SlaState = 'fresh' | 'waiting' | 'overdue'
+/** How long a decision has been held for a person: 15 minutes is "waiting", 30 is "overdue". */
+export function decisionSla(createdAt: string, now: number): { minutes: number; state: SlaState } {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(createdAt)) / 60_000))
+  return { minutes, state: minutes >= 30 ? 'overdue' : minutes >= 15 ? 'waiting' : 'fresh' }
+}
+
+/** Actions whose effect cannot be withdrawn, only superseded (reassigned or resolved). */
+export const IRREVERSIBLE_ACTIONS = new Set(['raksha.dispatch_unit', 'sandesh.public_alert'])
+
+/** The glyph state for an agent: held when proposals wait for a person, degraded when not live or failing. */
+export function agentGlyphState(summary: Pick<AgentSummary, 'enabled' | 'heartbeat' | 'dead' | 'failedActions'>, heldCount: number): 'healthy' | 'degraded' | 'held' {
+  if (!summary.enabled || summary.heartbeat !== 'live' || summary.dead > 0 || summary.failedActions > 0) return 'degraded'
+  if (heldCount > 0) return 'held'
+  return 'healthy'
+}
+
+/** A unit's reported position (current, else base); null when none is recorded. */
+export function unitPosition(unit: Pick<UnitRow, 'current_location' | 'base_location'>): [number, number] | null {
+  const loc = unit.current_location ?? unit.base_location
+  return typeof loc?.latitude === 'number' && typeof loc?.longitude === 'number' ? [loc.latitude, loc.longitude] : null
+}
+
+/** Great-circle distance in km (same formula as public.agent_haversine_km). */
+export function distanceKm(a: [number, number], b: [number, number]): number {
+  const rad = (d: number) => (d * Math.PI) / 180
+  const dLat = rad(b[0] - a[0])
+  const dLon = rad(b[1] - a[1])
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2
+  return 2 * 6371 * Math.asin(Math.sqrt(h))
 }

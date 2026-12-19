@@ -1,10 +1,9 @@
-import { useMemo, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
+import { useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useOps } from './OpsContext'
 import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { chamberState, type ChamberAgent, type ChamberState, type ChamberTraffic } from './model'
 import { ActionStatusTag, Age, SimTag } from './ui'
-import SpotlightCard from './vendor/react-bits/SpotlightCard'
 
 // Geometry in SVG user units. The stage keeps the same 2:1 aspect ratio, so the
 // HTML pods (positioned in %) stay aligned with the SVG pathways at any width.
@@ -67,8 +66,7 @@ export default function OrchestrationChamber() {
   const live = state.workerRunning
 
   return (
-    <SpotlightCard className="ops-chamber-shell" spotlightColor="rgba(231, 212, 162, 1)" intensity={0.05} borderGlow={0.35} spotlightSize={460} softness={0.9}
-      style={{ ['--spotlight-card-surface' as string]: '#070b0a', ['--spotlight-card-border' as string]: 'rgba(255, 255, 255, 0.07)' } as CSSProperties}>
+    <div className="ops-chamber-shell ops-plain-card">
       <section className={`ops-chamber ${live ? 'is-live' : 'is-offline'}`} aria-label="Orchestration chamber">
         <div className="ops-chamber-stage">
           <div className="ops-chamber-glass" aria-hidden="true" />
@@ -160,7 +158,7 @@ export default function OrchestrationChamber() {
 
         <ChamberDetail state={state} selected={selected} onSelect={setSelected} loading={loading} />
       </section>
-    </SpotlightCard>
+    </div>
   )
 }
 
