@@ -1,3 +1,5 @@
+begin;
+
 -- Worker liveness and idempotent operator mutations.
 --
 -- 1. ops_system_health: a server-derived health state from agent heartbeats.
@@ -265,3 +267,5 @@ revoke all on function public.ops_dispatch(text, text, text, text, text, text) f
 grant execute on function public.ops_system_health() to authenticated, service_role;
 grant execute on function public.ops_decide_action(text, uuid, text, text, text) to authenticated;
 grant execute on function public.ops_dispatch(text, text, text, text, text, text) to authenticated;
+
+commit;

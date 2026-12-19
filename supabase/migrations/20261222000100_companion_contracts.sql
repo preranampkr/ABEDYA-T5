@@ -1,3 +1,5 @@
+begin;
+
 -- Companion app contracts (victim and helper modes).
 --
 -- Forward-only. Adds, without changing any existing record:
@@ -961,3 +963,5 @@ end;
 $$;
 revoke all on function public.ops_decide_action(text, uuid, text, text, text, jsonb) from public, anon;
 grant execute on function public.ops_decide_action(text, uuid, text, text, text, jsonb) to authenticated;
+
+commit;

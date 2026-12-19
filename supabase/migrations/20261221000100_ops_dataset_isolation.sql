@@ -1,3 +1,5 @@
+begin;
+
 -- Operations dataset isolation and server-side situation figures.
 --
 -- Records belong to one of three datasets, derived (never stored) from what is
@@ -187,3 +189,5 @@ grant execute on function public.ops_dataset_visible(text, text, uuid, uuid) to 
 grant execute on function public.ops_assert_dataset_mode(text) to authenticated, service_role;
 grant execute on function public.ops_report_dataset(text) to service_role;
 grant execute on function public.ops_situation_summary(text, uuid) to authenticated, service_role;
+
+commit;
