@@ -284,8 +284,11 @@ export const reportRepository = {
     }
 
     const client = supabase
+    // One channel per subscriber: the layout and the page both subscribe, and
+    // client.channel() returns an already-subscribed channel for a reused name,
+    // on which adding callbacks throws.
     const channel = client
-      .channel('abhedya-sanket-sos')
+      .channel(`abhedya-sanket-sos-${crypto.randomUUID()}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'sanket_reports' },
