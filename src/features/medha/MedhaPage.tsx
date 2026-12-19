@@ -305,17 +305,6 @@ function MedhaPage() {
           ? current
           : nextIncidents[0]?.id ?? null,
       )
-      if (nextIncidents.length) {
-        try {
-          await medhaRepository.saveAnalyses(nextIncidents.map((incident) => ({ reportId: incident.id })))
-        } catch (saveError) {
-          if (!active || active()) {
-            setAnalysisError(saveError instanceof Error
-              ? `Suggestions are available, but analysis snapshots could not be saved: ${saveError.message}`
-              : 'Suggestions are available, but analysis snapshots could not be saved.')
-          }
-        }
-      }
     } catch (loadError) {
       if (!active || active()) {
         setError(loadError instanceof Error ? loadError.message : 'TATPAR incidents could not be loaded.')
@@ -324,6 +313,21 @@ function MedhaPage() {
       if (!active || active()) setLoading(false)
     }
   }, [])
+
+  // Loading this page never writes. Re-assessment is an explicit action on one
+  // incident; the database emits incident.assessed only if the result changes.
+  const reassess = useCallback(async (reportId: string) => {
+    setBusy(true)
+    setAnalysisError('')
+    try {
+      await medhaRepository.saveAnalyses([{ reportId }])
+      await refresh()
+    } catch (reassessError) {
+      setAnalysisError(reassessError instanceof Error ? reassessError.message : 'The incident could not be re-assessed.')
+    } finally {
+      setBusy(false)
+    }
+  }, [refresh])
 
   useEffect(() => {
     let active = true
@@ -339,17 +343,6 @@ function MedhaPage() {
             ? current
             : nextIncidents[0]?.id ?? null,
         )
-        if (nextIncidents.length) {
-          try {
-            await medhaRepository.saveAnalyses(nextIncidents.map((incident) => ({ reportId: incident.id })))
-          } catch (saveError) {
-            if (active) {
-              setAnalysisError(saveError instanceof Error
-                ? `Suggestions are available, but analysis snapshots could not be saved: ${saveError.message}`
-                : 'Suggestions are available, but analysis snapshots could not be saved.')
-            }
-          }
-        }
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'TATPAR incidents could not be loaded.')
       } finally {
@@ -605,7 +598,11 @@ function MedhaPage() {
                     <p className="medha-evidence-note">Evidence attachments are not available in the current SANKET report schema.</p>
 
                     <section className="medha-priority-explanation">
-                      <div className="medha-subheading"><BrainCircuit size={16} aria-hidden="true" /><h3>Explainable priority suggestion</h3><span>{selectedAssessment.confidence}% support</span></div>
+                      <div className="medha-subheading"><BrainCircuit size={16} aria-hidden="true" /><h3>Explainable priority suggestion</h3><span>{selectedAssessment.confidence}% support</span>
+                        <Button type="button" size="sm" variant="outline" className="button button-outline button-small" disabled={busy || selectedIncident.originKind === 'demo'} onClick={() => void reassess(selectedIncident.id)}>
+                          <RefreshCw size={13} aria-hidden="true" /> Re-assess
+                        </Button>
+                      </div>
                       <p>Deterministic rule set · {selectedAssessment.algorithmVersion} · Suggested score {selectedAssessment.score}. This is decision support, not a dispatch or safety decision.</p>
                       <ul className="medha-factor-list">
                         {selectedAssessment.factors.map((factor) => (
