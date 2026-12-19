@@ -184,3 +184,12 @@ test('dataset isolation: a test fixture is not dismissed from the live screen', 
   assert.ok((await ok(admin, 'ops_reports_without_incident', { p_dataset_mode: 'qa' })).some((r) => r.id === fixture))
   assert.equal((await dismiss(admin, 'dismiss-fixture-qa', fixture, 'test_record', 'QA cleanup of a fixture', 'qa')).ok, true)
 })
+
+test('the Command Centre quotes the reporter wording exactly as the server stores it', async () => {
+  const { REPORTER_DISMISSAL_TEXT, DISMISSAL_CATEGORIES } = await import('../src/features/ops/model.ts')
+  assert.deepEqual(DISMISSAL_CATEGORIES.map(([c]) => c).sort(), Object.keys(REPORTER_DISMISSAL_TEXT).sort())
+  for (const [category, text] of Object.entries(REPORTER_DISMISSAL_TEXT)) {
+    const [{ label }] = await t.query('select public.ops_dismissal_label($1) as label', [category])
+    assert.equal(text, label, category)
+  }
+})

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
 import { dismissalLabel, inScope, latestRiskByDistrict } from '../model'
-import { Age, DismissReportAction, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
+import { Age, DismissReportAction, Empty, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
 
 const reasons = (value: unknown) => (Array.isArray(value) ? value.map(String).join(' · ') : '')
 
@@ -66,7 +66,8 @@ export default function NirikshaPage() {
         </div>
       </Panel>
 
-      <Panel title="Reports in no incident" subtitle="Open citizen reports NIRIKSHA has not placed in an incident yet. An administrator can dismiss one that needs no response; nothing is deleted." loading={loading} error={errors.loose ?? null} empty={loose.length === 0} emptyText="Every open report is in an incident.">
+      <Panel title="Reports in no incident" subtitle="Open citizen reports NIRIKSHA has not placed in an incident yet. An administrator can dismiss one that needs no response; nothing is deleted." loading={loading} error={errors.loose ?? null}>
+        {loose.length === 0 && <Empty>Every open report is in an incident.</Empty>}
         <div className="ops-stack">
           {loose.map((r) => (
             <article key={r.id} className="ops-card">

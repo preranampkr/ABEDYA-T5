@@ -283,6 +283,15 @@ export const DISMISSAL_CATEGORIES: Array<[DismissalCategory, string]> = [
   ['other', 'Other'],
 ]
 export const dismissalLabel = (category: string) => DISMISSAL_CATEGORIES.find(([c]) => c === category)?.[1] ?? category
+/** What the reporter is told; the same wording as public.ops_dismissal_label on the server. */
+export const REPORTER_DISMISSAL_TEXT: Record<DismissalCategory, string> = {
+  duplicate: 'another report already covers the same emergency',
+  false_report: 'the report could not be confirmed as a real emergency',
+  test_record: 'it was a test report',
+  no_help_needed: 'help is no longer needed',
+  out_of_area: 'it is outside the area this service covers',
+  other: 'the response team closed it',
+}
 
 export interface LooseReport {
   id: string

@@ -4,7 +4,7 @@ import { AlertTriangle, CircleDashed, Clock3, FlaskConical, Inbox, Loader2, MapP
 import { useOps } from './OpsContext'
 import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { ops } from './data'
-import { actionStatus, ageLabel, decisionSla, DISMISSAL_CATEGORIES, dismissalLabel, dispatchRange, IRREVERSIBLE_ACTIONS, isPendingDecision, type ActionRow, type DismissalCategory, type RangeFlag, type Snapshot } from './model'
+import { actionStatus, ageLabel, decisionSla, DISMISSAL_CATEGORIES, dispatchRange, IRREVERSIBLE_ACTIONS, isPendingDecision, type ActionRow, type DismissalCategory, type RangeFlag, type Snapshot, REPORTER_DISMISSAL_TEXT } from './model'
 
 export function Panel({
   title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '', agent,
@@ -163,7 +163,7 @@ export function DismissReportAction({ reportId }: { reportId: string }) {
       label="Dismiss report"
       tone="danger"
       placeholder="Why does this report need no response? (recorded, not shown to the reporter)"
-      warning={<>The report closes without a dispatch. The reporter is told only: "{dismissalLabel(category)}". Waiting agent proposals for it are cancelled.</>}
+      warning={<>The report closes without a dispatch. The reporter is told only: "Closed without sending a team: {REPORTER_DISMISSAL_TEXT[category]}." Waiting agent proposals for it are cancelled.</>}
       onSubmit={(reason) => run('dismiss', () => ops.dismissReport(reportId, category, reason,
         { idempotencyKey: keyFor(`dismiss:${reportId}:${category}:${reason.trim()}`), datasetMode: mode }))}
     >
