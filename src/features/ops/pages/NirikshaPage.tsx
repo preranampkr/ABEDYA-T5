@@ -25,7 +25,7 @@ export default function NirikshaPage() {
   const districtRisk = latestRiskByDistrict((risks.data ?? []).filter((r) => inScope(!!r.simulation_run_id, scope)))
 
   return (
-    <div className="ops-page">
+    <div className="ops-page" data-agent="NIRIKSHA">
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">NIRIKSHA · निरीक्षा</p>

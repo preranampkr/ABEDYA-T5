@@ -79,8 +79,14 @@ export default function CommandCentre() {
         </Panel>
       </div>
 
+      <Panel agent="ORCHESTRATOR" title="Pending decisions" subtitle="Agent proposals a person must approve or reject. Nothing here has been executed." loading={loading} error={errors.actions ?? null} empty={decisions.length === 0} emptyText="No decisions are waiting." actions={<Link className="ops-link" to="/ops/orchestrator">All decisions →</Link>}>
+        <div className="ops-stack">
+          {decisions.slice(0, 4).map((a) => <DecisionCard key={a.id} action={a} incidentId={incidentOf.get(a.target_id) ?? (a.target_id.startsWith('INC-') ? a.target_id : null)} />)}
+        </div>
+      </Panel>
+
       <div className="ops-grid ops-grid-3">
-        <Panel title="Incoming reports" subtitle="Newest citizen reports and where NIRIKSHA placed them" loading={loading} error={errors.reports ?? null} empty={incoming.length === 0} emptyText="No reports yet." actions={<Link className="ops-link" to="/ops/niriksha">NIRIKSHA →</Link>}>
+        <Panel agent="NIRIKSHA" title="Incoming reports" subtitle="Newest citizen reports and where NIRIKSHA placed them" loading={loading} error={errors.reports ?? null} empty={incoming.length === 0} emptyText="No reports yet." actions={<Link className="ops-link" to="/ops/niriksha">NIRIKSHA →</Link>}>
           <ul className="ops-list">
             {incoming.map((r) => {
               const incident = incidentOf.get(r.id)
@@ -103,7 +109,7 @@ export default function CommandCentre() {
           </ul>
         </Panel>
 
-        <Panel title="Weather and environmental risk" subtitle="Latest NIRIKSHA risk assessment per district" loading={risks.loading} error={risks.error} empty={districtRisk.length === 0} emptyText="No environmental observations have been recorded.">
+        <Panel agent="NIRIKSHA" title="Weather and environmental risk" subtitle="Latest NIRIKSHA risk assessment per district" loading={risks.loading} error={risks.error} empty={districtRisk.length === 0} emptyText="No environmental observations have been recorded.">
           <ul className="ops-list">
             {districtRisk.map((r) => (
               <li key={r.id}>
@@ -119,7 +125,7 @@ export default function CommandCentre() {
           </ul>
         </Panel>
 
-        <Panel title="Response units" subtitle="By agency" loading={loading} error={errors.units ?? null} empty={units.length === 0} emptyText="No response units registered." actions={<Link className="ops-link" to="/ops/raksha">RAKSHA →</Link>}>
+        <Panel agent="RAKSHA" title="Response units" subtitle="By agency" loading={loading} error={errors.units ?? null} empty={units.length === 0} emptyText="No response units registered." actions={<Link className="ops-link" to="/ops/raksha">RAKSHA →</Link>}>
           <table className="ops-table">
             <thead><tr><th>Agency</th><th>Available</th><th>Deployed</th><th>Other</th></tr></thead>
             <tbody>
@@ -134,11 +140,6 @@ export default function CommandCentre() {
         </Panel>
       </div>
 
-      <Panel title="Pending decisions" subtitle="Agent proposals a person must approve or reject. Nothing here has been executed." loading={loading} error={errors.actions ?? null} empty={decisions.length === 0} emptyText="No decisions are waiting." actions={<Link className="ops-link" to="/ops/orchestrator">All decisions →</Link>}>
-        <div className="ops-stack">
-          {decisions.slice(0, 4).map((a) => <DecisionCard key={a.id} action={a} incidentId={incidentOf.get(a.target_id) ?? (a.target_id.startsWith('INC-') ? a.target_id : null)} />)}
-        </div>
-      </Panel>
     </div>
   )
 }

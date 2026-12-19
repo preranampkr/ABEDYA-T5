@@ -21,7 +21,7 @@ export default function SandeshPage() {
   const notSent = sandeshActions.filter((a) => a.status !== 'executed')
 
   return (
-    <div className="ops-page">
+    <div className="ops-page" data-agent="SANDESH">
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">SANDESH · संदेश</p>

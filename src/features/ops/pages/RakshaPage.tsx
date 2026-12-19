@@ -27,7 +27,7 @@ export default function RakshaPage() {
   const unitById = new Map((snapshot.units ?? []).map((u) => [u.id, u]))
 
   return (
-    <div className="ops-page">
+    <div className="ops-page" data-agent="RAKSHA">
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">RAKSHA · रक्षा</p>

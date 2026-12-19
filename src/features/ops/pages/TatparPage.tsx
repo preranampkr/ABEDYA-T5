@@ -23,7 +23,7 @@ export default function TatparPage() {
   const assessEvents = (snapshot.events ?? []).filter((e) => e.event_type === 'incident.assessed')
 
   return (
-    <div className="ops-page">
+    <div className="ops-page" data-agent="TATPAR">
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">TATPAR · तत्पर</p>

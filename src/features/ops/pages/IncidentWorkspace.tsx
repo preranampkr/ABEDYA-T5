@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Clock, MapPin, Users as People } from 'lucide-react'
+import SpotlightCard from '../vendor/react-bits/SpotlightCard'
 import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
@@ -33,17 +34,7 @@ export default function IncidentWorkspace() {
   return (
     <div className="ops-page">
       <BackLink />
-      <header className="ops-page-head ops-incident-head">
-        <div>
-          <p className="ops-eyebrow">Incident workspace</p>
-          <h1>{incident.id} <PriorityTag priority={incident.priority} /> <SimTag simulated={incident.simulated} /> <StatusTag status={incident.status} /></h1>
-          <p>{incident.primary?.report?.summary ?? 'Primary report unavailable'}</p>
-          <p className="ops-muted">
-            {[incident.location?.label, incident.location?.locality, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'} ·{' '}
-            {incident.members.length} active report{incident.members.length === 1 ? '' : 's'} · opened <Age at={incident.row.created_at} /> · last activity <Age at={incident.lastActivityAt} />
-          </p>
-        </div>
-      </header>
+      <IncidentHero incident={incident} />
       {incident.simulated && <Notice tone="warn">Simulated incident. It is not a real emergency and is kept separate from real records.</Notice>}
       {mergedInto && <Notice tone="warn">This incident was merged into <IncidentLink id={mergedInto} />. Its history is kept here.</Notice>}
       {incident.row.primary_review_reason && <Notice tone="warn">Primary report needs review: {incident.row.primary_review_reason}</Notice>}
@@ -147,7 +138,7 @@ function NirikshaPanel({ incident }: { incident: IncidentView }) {
   const pending = incident.candidates.filter((c) => c.decision === 'pending')
   const decided = incident.candidates.filter((c) => c.decision !== 'pending')
   return (
-    <Panel title="NIRIKSHA intelligence" subtitle="Possible duplicates that NIRIKSHA would not link on its own, and the membership history">
+    <Panel agent="NIRIKSHA" title="NIRIKSHA intelligence" subtitle="Possible duplicates that NIRIKSHA would not link on its own, and the membership history">
       <h3 className="ops-h3">Match reviews</h3>
       {pending.length === 0 && <Empty>No match reviews are waiting.</Empty>}
       <div className="ops-stack">
@@ -195,7 +186,7 @@ function TatparPanel({ incident }: { incident: IncidentView }) {
   const reportIds = new Set(incident.members.map((m) => m.membership.report_id))
   const history = (snapshot.events ?? []).filter((e) => e.event_type === 'incident.assessed' && reportIds.has(e.aggregate_id))
   return (
-    <Panel title="TATPAR assessment" subtitle={<>Incident priority is computed from its reports (or a manual incident priority). Currently <PriorityTag priority={incident.priority} /></>}>
+    <Panel agent="TATPAR" title="TATPAR assessment" subtitle={<>Incident priority is computed from its reports (or a manual incident priority). Currently <PriorityTag priority={incident.priority} /></>}>
       <div className="ops-stack">
         {incident.members.map((m) => {
           const stored = m.analysis
@@ -280,7 +271,7 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
     : primary?.report?.verificationStatus !== 'verified' ? 'The primary report must be verified before a unit can be dispatched.'
     : units.length === 0 ? 'No matching unit is available.' : null
   return (
-    <Panel title="RAKSHA assignments" subtitle="One response per incident, dispatched against the primary report">
+    <Panel agent="RAKSHA" title="RAKSHA assignments" subtitle="One response per incident, dispatched against the primary report">
       {incident.orders.length === 0 && <Empty>No unit has been assigned.</Empty>}
       <div className="ops-stack">{incident.orders.map((o) => <OrderCard key={o.id} order={o} incidentPriority={incident.priority} />)}</div>
       {canDispatch && units.length > 0 && primary && (
@@ -335,7 +326,7 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
   const messages = incident.messages.slice().sort((a, b) => b.published_at.localeCompare(a.published_at))
   const failed = incident.actions.filter((a) => a.agent === 'SANDESH' && a.status !== 'executed')
   return (
-    <Panel title="SANDESH communications" subtitle="Messages published to the citizens in this incident" empty={messages.length === 0 && failed.length === 0} emptyText="No messages have been published for this incident.">
+    <Panel agent="SANDESH" title="SANDESH communications" subtitle="Messages published to the citizens in this incident" empty={messages.length === 0 && failed.length === 0} emptyText="No messages have been published for this incident.">
       <ul className="ops-list">
         {messages.map((m) => (
           <li key={m.id}>
@@ -386,5 +377,40 @@ function TimelinePanel({ incident }: { incident: IncidentView }) {
         ))}
       </ol>
     </Panel>
+  )
+}
+
+/** What happened, where, and the few figures a responder needs first. Every value comes from the incident's reports. */
+function IncidentHero({ incident }: { incident: IncidentView }) {
+  const sum = (key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople') => {
+    const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
+    return values.length ? values.reduce((a, b) => a + b, 0) : null
+  }
+  const place = [incident.location?.label, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'
+  const analysis = incident.primary?.report?.analysis
+  return (
+    <SpotlightCard className="ops-spot" spotlightColor="rgba(255, 255, 255, 1)" intensity={0.04} borderGlow={0.3} spotlightSize={520}
+      style={{ ['--spotlight-card-surface' as string]: 'var(--ink-2)', ['--spotlight-card-border' as string]: 'rgba(255, 255, 255, 0.06)' } as React.CSSProperties}>
+      <header className="ops-hero">
+        <div>
+          <p className="ops-row">
+            <span className="ops-eyebrow">{incident.id}</span>
+            <PriorityTag priority={incident.priority} /> <StatusTag status={incident.status} /> <SimTag simulated={incident.simulated} />
+          </p>
+          <h1>{incident.primary?.report?.summary ?? 'Primary report unavailable'}</h1>
+          <p className="ops-hero-meta">
+            <span><MapPin size={14} aria-hidden="true" />{place}</span>
+            <span><People size={14} aria-hidden="true" />{incident.members.length} active report{incident.members.length === 1 ? '' : 's'}</span>
+            <span><Clock size={14} aria-hidden="true" />opened <Age at={incident.row.created_at} /> · last activity <Age at={incident.lastActivityAt} /></span>
+          </p>
+        </div>
+        <dl className="ops-hero-figures">
+          <div><dt>Reported affected</dt><dd>{sum('peopleAffected') ?? '—'}</dd></div>
+          <div><dt>Reported trapped</dt><dd className={sum('peopleTrapped') ? 'is-bad' : ''}>{sum('peopleTrapped') ?? '—'}</dd></div>
+          <div><dt>TATPAR score</dt><dd>{analysis ? analysis.score : '—'}</dd></div>
+          <div><dt>Unit</dt><dd className="ops-hero-unit">{incident.activeOrder ? incident.activeOrder.unit_name : 'None assigned'}</dd></div>
+        </dl>
+      </header>
+    </SpotlightCard>
   )
 }

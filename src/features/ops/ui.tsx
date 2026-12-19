@@ -2,13 +2,16 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CircleDashed, FlaskConical, Inbox, Loader2, ShieldCheck } from 'lucide-react'
 import { useOps } from './OpsContext'
+import { AGENT_IDENTITY } from './identity'
 import { ops } from './data'
 import { actionStatus, ageLabel, isPendingDecision, type ActionRow, type Snapshot } from './model'
 
 export function Panel({
-  title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '',
+  title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '', agent,
 }: {
   title: string
+  /** Marks the panel as belonging to an agent: its glyph and hue. */
+  agent?: string
   subtitle?: ReactNode
   actions?: ReactNode
   children?: ReactNode
@@ -23,10 +26,10 @@ export function Panel({
   else if (loading) body = <p className="ops-state" role="status"><Loader2 size={14} className="ops-spin" aria-hidden="true" /> Loading…</p>
   else if (empty) body = <p className="ops-state"><Inbox size={14} aria-hidden="true" /> {emptyText}</p>
   return (
-    <section className={`ops-panel ${className}`}>
+    <section className={`ops-panel ${agent ? 'ops-panel-agent' : ''} ${className}`} data-agent={agent}>
       <header className="ops-panel-head">
         <div>
-          <h2>{title}</h2>
+          <h2>{agent && AgentGlyph(agent)}{title}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
         {actions && <div className="ops-panel-actions">{actions}</div>}
@@ -195,4 +198,9 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn'; ch
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="ops-state"><CircleDashed size={14} aria-hidden="true" /> {children}</p>
+}
+
+function AgentGlyph(agent: string) {
+  const Icon = AGENT_IDENTITY[agent]?.icon
+  return Icon ? <Icon size={15} className="ops-panel-glyph" aria-hidden="true" /> : null
 }

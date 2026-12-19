@@ -1,9 +1,9 @@
 import { Suspense, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Menu, Radio, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
-import Brand from '../../components/Brand'
+import Noise from './vendor/react-bits/Noise'
 import { OpsProvider, useOps } from './OpsContext'
 import { ageLabel, freshness, isPendingDecision, type Scope } from './model'
 import './ops.css'
@@ -58,9 +58,14 @@ function Shell() {
 
   return (
     <div className="ops-app">
+      {/* Static film grain (React Bits Noise at 0 fps: texture only, no motion). */}
+      <Noise fixed fps={0} opacity={0.045} blendMode="overlay" zIndex={0} />
       <aside className={`ops-sidebar ${open ? 'is-open' : ''}`} aria-label="Operations navigation">
         <div className="ops-sidebar-head">
-          <span className="ops-brand-row"><ChamberMark /><Brand /></span>
+          <Link to="/ops" className="ops-brand-row" aria-label="ABHEDYA operations home">
+            <ChamberMark />
+            <span className="ops-wordmark"><strong>ABHEDYA</strong><small lang="hi">अभेद्य · operations</small></span>
+          </Link>
           <button type="button" className="ops-icon-btn ops-only-mobile" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={16} /></button>
         </div>
         <p className="ops-sidebar-role">{role === 'admin' ? 'Administrator' : 'Responder'} · {profile?.display_name}</p>
@@ -68,7 +73,7 @@ function Shell() {
           {items.map((item) => {
             const Icon = item.icon
             return (
-              <NavLink key={item.to} to={`${item.to}${query}`} end={item.end} className={({ isActive }) => `ops-nav ${isActive ? 'is-active' : ''}`} onClick={() => setOpen(false)}>
+              <NavLink key={item.to} data-agent={item.label} to={`${item.to}${query}`} end={item.end} className={({ isActive }) => `ops-nav ${isActive ? 'is-active' : ''}`} onClick={() => setOpen(false)}>
                 <Icon size={16} aria-hidden="true" />
                 <span><strong>{item.label}</strong>{item.sub && <small>{item.sub}</small>}</span>
                 {item.to === '/ops/orchestrator' && decisions > 0 && <em className="ops-nav-badge" aria-label={`${decisions} pending decisions`}>{decisions}</em>}

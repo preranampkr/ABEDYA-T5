@@ -32,7 +32,7 @@ export default function OrchestratorPage() {
   const statuses = [...new Set((snapshot.actions ?? []).map((a) => a.status))].sort()
 
   return (
-    <div className="ops-page">
+    <div className="ops-page" data-agent="ORCHESTRATOR">
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">Orchestrator</p>
@@ -53,7 +53,7 @@ export default function OrchestratorPage() {
       <Panel title="Agents" subtitle="Worker heartbeat, queue and controls" loading={loading} error={errors.agents ?? null}>
         <div className="ops-agents">
           {agents.map((a) => (
-            <article key={a.agent} className="ops-agent">
+            <article key={a.agent} className="ops-agent" data-agent={a.agent}>
               <header>
                 <strong>{a.agent}</strong> <span className="ops-muted">{a.nativeName}</span>
                 <span className={`ops-tag ${a.enabled ? 'ops-tag-real' : 'ops-phase-failed'}`}>{a.enabled ? 'enabled' : 'disabled'}</span>
