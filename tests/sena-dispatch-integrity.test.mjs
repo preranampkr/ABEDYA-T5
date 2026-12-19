@@ -374,7 +374,7 @@ test('a reassigned order must name its replacement and a reason', async () => {
 
 test('dispatch functions lock the incident and unit rows', async () => {
   const [row] = await t.query(
-    `select pg_get_functiondef('public.sena_commit_assignment(text,text,text,text)'::regprocedure) as commit_def,
+    `select pg_get_functiondef('public.sena_commit_assignment_core(uuid,text,text,text,text,text,text)'::regprocedure) as commit_def,
             pg_get_functiondef('public.sena_reassign_unit(text,text,text,text,text)'::regprocedure) as reassign_def`,
   )
   assert.equal((row.commit_def.match(/for update/gi) ?? []).length, 2)
