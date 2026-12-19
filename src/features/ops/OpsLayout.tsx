@@ -60,7 +60,7 @@ function Shell() {
     <div className="ops-app">
       <aside className={`ops-sidebar ${open ? 'is-open' : ''}`} aria-label="Operations navigation">
         <div className="ops-sidebar-head">
-          <Brand />
+          <span className="ops-brand-row"><ChamberMark /><Brand /></span>
           <button type="button" className="ops-icon-btn ops-only-mobile" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={16} /></button>
         </div>
         <p className="ops-sidebar-role">{role === 'admin' ? 'Administrator' : 'Responder'} · {profile?.display_name}</p>
@@ -112,5 +112,20 @@ export default function OpsLayout() {
     <OpsProvider>
       <Shell />
     </OpsProvider>
+  )
+}
+
+/** The orchestration chamber as a static emblem: a core conducting four agents. */
+function ChamberMark() {
+  return (
+    <svg className="ops-chamber-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="rgba(255,255,255,.06)" stroke="rgba(220,255,236,.25)" />
+      <path d="M16 16 L7 8 M16 16 L25 8 M16 16 L25 24 M16 16 L7 24" stroke="rgba(220,255,236,.35)" strokeWidth="1" />
+      <circle cx="16" cy="16" r="4.5" fill="#8ee6b9" />
+      <circle cx="7" cy="8" r="2.2" fill="#7bd0ff" />
+      <circle cx="25" cy="8" r="2.2" fill="#c4b5fd" />
+      <circle cx="25" cy="24" r="2.2" fill="#6ee7b7" />
+      <circle cx="7" cy="24" r="2.2" fill="#f9a8d4" />
+    </svg>
   )
 }

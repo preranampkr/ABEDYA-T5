@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
 import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
+import OrchestrationChamber from '../OrchestrationChamber'
 import {
-  compareIncidents, incidentOfReport, inScope, isActiveOrder, isPendingDecision, latestRiskByDistrict, reportSimulation, summariseAgents,
+  compareIncidents, incidentOfReport, inScope, isActiveOrder, isPendingDecision, latestRiskByDistrict, reportSimulation,
 } from '../model'
 import { Age, DecisionCard, IncidentLink, Kpi, Panel, PriorityTag, SimTag, StatusTag, useSection } from '../ui'
 
 export default function CommandCentre() {
-  const { incidents, snapshot, scope, now, loadedAt, errors } = useOps()
+  const { incidents, snapshot, scope, loadedAt, errors } = useOps()
   const loading = loadedAt === null
   const visible = incidents.filter((i) => inScope(i.simulated, scope))
   const open = visible.filter((i) => i.open).sort(compareIncidents)
@@ -29,7 +30,6 @@ export default function CommandCentre() {
 
   const risks = useSection('risks')
   const districtRisk = latestRiskByDistrict((risks.data ?? []).filter((r) => inScope(!!r.simulation_run_id, scope))).slice(0, 6)
-  const agents = summariseAgents(snapshot, now)
 
   return (
     <div className="ops-page">
@@ -40,6 +40,8 @@ export default function CommandCentre() {
           <p>Consolidated incidents, response resources and the four agents in one view. Every figure comes from the live backend.</p>
         </div>
       </header>
+
+      <OrchestrationChamber />
 
       <div className="ops-kpis">
         <Kpi label="Open incidents" value={loading ? '…' : open.length} to="/ops/tatpar" hint={`${visible.length} total`} />
@@ -132,29 +134,11 @@ export default function CommandCentre() {
         </Panel>
       </div>
 
-      <div className="ops-grid ops-grid-2">
-        <Panel title="Pending decisions" subtitle="Agent proposals a person must approve or reject. Nothing here has been executed." loading={loading} error={errors.actions ?? null} empty={decisions.length === 0} emptyText="No decisions are waiting." actions={<Link className="ops-link" to="/ops/orchestrator">All decisions →</Link>}>
-          <div className="ops-stack">
-            {decisions.slice(0, 4).map((a) => <DecisionCard key={a.id} action={a} incidentId={incidentOf.get(a.target_id) ?? (a.target_id.startsWith('INC-') ? a.target_id : null)} />)}
-          </div>
-        </Panel>
-
-        <Panel title="Agent activity" subtitle="Worker heartbeat, queue and the latest action of each agent" loading={loading} error={errors.agents ?? null}>
-          <div className="ops-agents">
-            {agents.map((a) => (
-              <article key={a.agent} className="ops-agent">
-                <header>
-                  <strong>{a.agent}</strong> <span className="ops-muted">{a.nativeName}</span>
-                  <span className={`ops-tag ${a.enabled ? 'ops-tag-real' : 'ops-phase-failed'}`}>{a.enabled ? 'enabled' : 'disabled'}</span>
-                </header>
-                <p className={`ops-beat ops-beat-${a.heartbeat}`}>Worker {a.heartbeat === 'live' ? 'running' : a.heartbeat === 'stale' ? 'not running' : 'never started'} · heartbeat <Age at={a.lastHeartbeatAt} /></p>
-                <p className="ops-muted">Queue: {a.pending} pending · {a.running} running · {a.dead} dead</p>
-                <p className="ops-muted">{a.lastAction ? <>Last: <code>{a.lastAction.action_type}</code> — {a.lastAction.status.replace(/_/g, ' ')} <Age at={a.lastAction.created_at} /></> : 'No actions yet'}</p>
-              </article>
-            ))}
-          </div>
-        </Panel>
-      </div>
+      <Panel title="Pending decisions" subtitle="Agent proposals a person must approve or reject. Nothing here has been executed." loading={loading} error={errors.actions ?? null} empty={decisions.length === 0} emptyText="No decisions are waiting." actions={<Link className="ops-link" to="/ops/orchestrator">All decisions →</Link>}>
+        <div className="ops-stack">
+          {decisions.slice(0, 4).map((a) => <DecisionCard key={a.id} action={a} incidentId={incidentOf.get(a.target_id) ?? (a.target_id.startsWith('INC-') ? a.target_id : null)} />)}
+        </div>
+      </Panel>
     </div>
   )
 }

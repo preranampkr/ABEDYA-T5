@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  actionStatus, buildIncidents, buildTimeline, compareIncidents, EMPTY_SNAPSHOT, freshness, incidentOfReport,
+  actionStatus, buildIncidents, chamberState, buildTimeline, compareIncidents, EMPTY_SNAPSHOT, freshness, incidentOfReport,
   inScope, isPendingDecision, latestAssessments, latestRiskByDistrict, reportSimulation, summariseAgents,
 } from '../src/features/ops/model.ts'
 
@@ -152,4 +152,53 @@ test('the recorded assessment is the newest incident.assessed event per report',
     ['SNK-1', 'critical', 80, 0.9, 'medha-rules-v1', at(5)],
     ['SNK-2', 'low', 10, 0.5, 'unknown', at(2)],
   ])
+})
+
+test('the chamber reports a stopped worker honestly and moves nothing without a record', () => {
+  const now = Date.parse(at(30))
+  const base = snapshot()
+  const s = {
+    ...base,
+    agents: ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'].map((agent) => ({ agent, native_name: agent, enabled: true, last_heartbeat_at: at(-600), last_worker: 'w' })),
+    tasks: [
+      { id: 1, agent: 'TATPAR', event_id: 1, status: 'pending', attempt: 0, max_attempts: 5, last_error: null, simulation_run_id: null, created_at: at(0), updated_at: at(0) },
+    ],
+    actions: base.actions.map((a) => ({ ...a, created_at: at(0) })),
+  }
+  const stopped = chamberState(s, now)
+  assert.equal(stopped.workerRunning, false)
+  for (const a of stopped.agents) {
+    assert.equal(a.state, 'offline', a.agent + ' is not processing while the worker is stopped')
+    assert.equal(a.traffic.length, 0, a.agent + ': nothing recorded in the window, nothing moves')
+  }
+  const tatpar = stopped.agents.find((a) => a.agent === 'TATPAR')
+  assert.equal(tatpar.pending, 1)
+  assert.match(tatpar.currentTask, /waiting for the worker/)
+  assert.doesNotMatch(tatpar.currentTask, /Processing/)
+  const raksha = stopped.agents.find((a) => a.agent === 'RAKSHA')
+  assert.deepEqual(raksha.gates.map((g) => g.id), ['a1'], 'escalations are gates; shadowed proposals are not')
+  assert.equal(stopped.totals.gates, 2, 'RAKSHA escalation and the simulated NIRIKSHA approval')
+
+  // Live worker, recent records: these and only these travel.
+  const liveSnap = {
+    ...s,
+    agents: s.agents.map((a) => ({ ...a, last_heartbeat_at: at(29) })),
+    tasks: [
+      { id: 2, agent: 'TATPAR', event_id: 1, status: 'running', attempt: 1, max_attempts: 5, last_error: null, simulation_run_id: null, created_at: at(28), updated_at: at(29) },
+      { id: 3, agent: 'SANDESH', event_id: 1, status: 'succeeded', attempt: 1, max_attempts: 5, last_error: null, simulation_run_id: 'run-1', created_at: at(1), updated_at: at(2) },
+    ],
+  }
+  const live = chamberState(liveSnap, now)
+  const byAgent = Object.fromEntries(live.agents.map((a) => [a.agent, a]))
+  assert.equal(live.workerRunning, true)
+  assert.equal(byAgent.TATPAR.state, 'working')
+  assert.match(byAgent.TATPAR.currentTask, /^Processing: .* · SNK-1$/)
+  assert.deepEqual(byAgent.TATPAR.traffic.map((t) => [t.direction, t.status]), [['in', 'running']])
+  assert.equal(byAgent.SANDESH.traffic.length, 0, 'work older than the window is not animated')
+  assert.equal(byAgent.NIRIKSHA.state, 'idle')
+  assert.equal(chamberState(liveSnap, now, 'simulated').agents.find((a) => a.agent === 'TATPAR').state, 'idle', 'scope applies to tasks')
+
+  // A disabled agent says so even when the worker runs.
+  const disabled = chamberState({ ...liveSnap, agents: liveSnap.agents.map((a) => a.agent === 'RAKSHA' ? { ...a, enabled: false } : a) }, now)
+  assert.equal(disabled.agents.find((a) => a.agent === 'RAKSHA').state, 'disabled')
 })

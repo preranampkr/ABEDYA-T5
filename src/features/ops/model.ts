@@ -540,3 +540,151 @@ export function latestAssessments(events: AssessedEvent[]): StoredAnalysisRow[] 
   }
   return out
 }
+
+// ---------------------------------------------------------------------------
+// Orchestration chamber: what each connection is really carrying. Nothing here
+// infers activity: a link is "active" only when a recorded task or action
+// happened inside the window.
+// ---------------------------------------------------------------------------
+
+export type AgentState = 'disabled' | 'offline' | 'working' | 'queued' | 'idle' | 'attention'
+
+export interface ChamberTraffic {
+  /** Recorded at. */
+  at: string
+  /** 'in': an event the orchestrator routed to the agent; 'out': a proposal the agent made. */
+  direction: 'in' | 'out'
+  label: string
+  detail: string
+  status: string
+  simulated: boolean
+}
+
+export interface ChamberAgent {
+  agent: string
+  nativeName: string
+  state: AgentState
+  stateLabel: string
+  currentTask: string | null
+  heartbeat: AgentSummary['heartbeat']
+  lastHeartbeatAt: string | null
+  pending: number
+  running: number
+  dead: number
+  failedActions: number
+  gates: ActionRow[]
+  traffic: ChamberTraffic[]
+  recentIn: number
+  recentOut: number
+}
+
+export interface ChamberStep { at: string; agent: string; label: string; status: string; pendingGate: boolean }
+
+export interface ChamberState {
+  agents: ChamberAgent[]
+  workerRunning: boolean
+  cap: string | null
+  totals: { pending: number; running: number; dead: number; gates: number }
+  latestChain: { correlationId: string; steps: ChamberStep[]; simulated: boolean } | null
+  windowMinutes: number
+}
+
+const STATE_LABEL: Record<AgentState, string> = {
+  disabled: 'Disabled by an administrator',
+  offline: 'Worker not running',
+  working: 'Processing',
+  queued: 'Work waiting',
+  idle: 'Idle',
+  attention: 'Needs attention',
+}
+
+export function chamberState(s: Snapshot, now: number, scope: Scope = 'all', windowMinutes = 15): ChamberState {
+  const since = new Date(now - windowMinutes * 60_000).toISOString()
+  const summaries = summariseAgents(s, now)
+  const events = new Map((s.events ?? []).map((e) => [e.id, e]))
+  const tasks = (s.tasks ?? []).filter((t) => inScope(!!t.simulation_run_id, scope))
+  const actions = (s.actions ?? []).filter((a) => inScope(a.simulated, scope))
+  const workerRunning = summaries.some((a) => a.heartbeat === 'live')
+
+  const agents = summaries.map((summary): ChamberAgent => {
+    const mine = tasks.filter((t) => t.agent === summary.agent)
+    const running = mine.filter((t) => t.status === 'running')
+    const pending = mine.filter((t) => t.status === 'pending')
+    const dead = mine.filter((t) => t.status === 'dead')
+    const myActions = actions.filter((a) => a.agent === summary.agent)
+    const gates = myActions.filter(isPendingDecision)
+    const failed = myActions.filter((a) => a.status === 'failed').length
+
+    let state: AgentState
+    if (!summary.enabled) state = 'disabled'
+    else if (summary.heartbeat !== 'live') state = 'offline'
+    else if (dead.length > 0 || failed > 0) state = 'attention'
+    else if (running.length > 0) state = 'working'
+    else if (pending.length > 0) state = 'queued'
+    else state = 'idle'
+
+    const eventLabel = (eventId: number) => {
+      const e = events.get(eventId)
+      return e ? `${eventTitle(e.event_type)} · ${e.aggregate_id}` : `event #${eventId}`
+    }
+    let currentTask: string | null = null
+    if (running[0]) currentTask = `Processing: ${eventLabel(running[0].event_id)}`
+    else if (pending[0] && state !== 'offline') currentTask = `Next: ${eventLabel(pending[pending.length - 1].event_id)}`
+    else if (pending.length > 0) currentTask = `${pending.length} task${pending.length > 1 ? 's' : ''} waiting for the worker`
+
+    const traffic: ChamberTraffic[] = [
+      ...mine.filter((t) => t.updated_at >= since).map((t) => ({
+        at: t.updated_at, direction: 'in' as const, label: eventLabel(t.event_id),
+        detail: `Task ${t.id} · attempt ${t.attempt}/${t.max_attempts}${t.last_error ? ` · ${t.last_error}` : ''}`,
+        status: t.status, simulated: !!t.simulation_run_id,
+      })),
+      ...myActions.filter((a) => (a.decided_at ?? a.created_at) >= since).map((a) => ({
+        at: a.decided_at ?? a.created_at, direction: 'out' as const, label: `${a.action_type} → ${a.target_id}`,
+        detail: actionStatus(a.status).label, status: a.status, simulated: a.simulated,
+      })),
+    ].sort((a, b) => b.at.localeCompare(a.at))
+
+    return {
+      agent: summary.agent,
+      nativeName: summary.nativeName,
+      state,
+      stateLabel: STATE_LABEL[state],
+      currentTask,
+      heartbeat: summary.heartbeat,
+      lastHeartbeatAt: summary.lastHeartbeatAt,
+      pending: pending.length,
+      running: running.length,
+      dead: dead.length,
+      failedActions: failed,
+      gates,
+      traffic,
+      recentIn: traffic.filter((t) => t.direction === 'in').length,
+      recentOut: traffic.filter((t) => t.direction === 'out').length,
+    }
+  })
+
+  // The most recent chain of work that shares a correlation id, in order.
+  const latestAction = actions.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).find((a) => a.correlation_id)
+  let latestChain: ChamberState['latestChain'] = null
+  if (latestAction?.correlation_id) {
+    const id = latestAction.correlation_id
+    const steps = actions.filter((a) => a.correlation_id === id)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .map((a) => ({ at: a.created_at, agent: a.agent, label: a.action_type, status: a.status, pendingGate: isPendingDecision(a) }))
+    latestChain = { correlationId: id, steps, simulated: latestAction.simulated }
+  }
+
+  return {
+    agents,
+    workerRunning,
+    cap: s.controls?.global_mode_cap ?? null,
+    totals: {
+      pending: agents.reduce((n, a) => n + a.pending, 0),
+      running: agents.reduce((n, a) => n + a.running, 0),
+      dead: agents.reduce((n, a) => n + a.dead, 0),
+      gates: agents.reduce((n, a) => n + a.gates.length, 0),
+    },
+    latestChain,
+    windowMinutes,
+  }
+}
