@@ -13,6 +13,8 @@ let t
 let admin
 let helper
 let victim
+let anon
+let helper2
 
 const KUNDAPURA = { label: 'Bus stand', locality: 'Kundapura', taluk: 'Kundapura', district: 'Udupi', latitude: 13.6269, longitude: 74.6899 }
 const report = (overrides = {}) => ({
@@ -26,10 +28,12 @@ before(async () => {
   admin = await t.createUser({ role: 'admin', displayName: 'API Admin' })
   helper = await t.createUser({ role: 'helper', displayName: 'API Helper' })
   victim = await t.createUser({ role: 'victim', displayName: 'API Citizen' })
+  anon = await t.createUser({ anonymous: true })
+  helper2 = await t.createUser({ role: 'helper', displayName: 'API Helper Two' })
 })
 after(async () => t?.db.close())
 
-const ROLE = () => ({ [admin]: 'admin', [helper]: 'helper', [victim]: 'victim' })
+const ROLE = () => ({ [admin]: 'admin', [helper]: 'helper', [victim]: 'victim', [anon]: 'victim', [helper2]: 'helper' })
 const serviceDb = { rpc: (name, args) => t.rpc(null, name, args, 'service_role') }
 
 function context(userId) {
@@ -209,4 +213,57 @@ test('Run Race & Dedup Check: every concurrent outcome is deterministic and noth
   assert.deepEqual(liveAfter.incidents, liveBefore.incidents, 'live incident counts are untouched')
   assert.deepEqual(liveAfter.units, liveBefore.units, 'live unit counts are untouched')
   assert.equal(liveAfter.activeOrders, liveBefore.activeOrders)
+})
+
+test('public reports from an anonymous session: 201, replay 200, then 429 with Retry-After', async () => {
+  for (let i = 1; i <= 3; i += 1) {
+    const sent = await post(anon, '/api/companion', { action: 'report', report: report({ summary: `Anonymous report ${i}` }) }, `api-anon-000${i}`)
+    assert.equal(sent.status, 201, JSON.stringify(sent.body))
+    assert.equal(sent.body.identity, 'unverified')
+  }
+  const replay = await post(anon, '/api/companion', { action: 'report', report: report({ summary: 'Anonymous report 1' }) }, 'api-anon-0001')
+  assert.equal(replay.status, 200, 'a replay is answered before the limit')
+  const limited = await post(anon, '/api/companion', { action: 'report', report: report({ summary: 'Anonymous report 4' }) }, 'api-anon-0004')
+  assert.equal(limited.status, 429)
+  assert.equal(limited.body.code, 'rate_limited')
+  assert.equal(limited.headers['retry-after'], '900')
+  const mine = await get(anon, '/api/companion?view=my-reports')
+  assert.equal(mine.body.reports.length, 3, 'the anonymous session tracks its own reports')
+  for (const view of ['health', 'assignments', 'open-incidents']) {
+    assert.equal((await get(anon, `/api/companion?view=${view}`)).status, 403, `${view} is refused to an anonymous citizen`)
+  }
+  assert.equal((await post(anon, '/api/companion', { action: 'claim', reportId: 'SNK-0001' }, 'api-anon-claim1')).status, 403)
+  assert.equal((await post(anon, '/api/companion', { action: 'field_update', incidentId: 'SNK-0001', expectedOrderId: 'X', status: 'on_scene' }, 'api-anon-field1')).status, 403)
+})
+
+test('responders list open incidents and claim one: 201, replay 200, second responder 409', async () => {
+  const sent = await post(victim, '/api/companion', { action: 'report', report: report({ summary: 'Claim me via the API' }) }, 'api-claim-report')
+  const reportId = sent.body.reportId
+  await t.moveReportToReview(admin, reportId)
+  await t.verifyReport(admin, reportId)
+  const unit = await t.createUnit()
+  const dispatched = await t.rpc(admin, 'ops_dispatch', {
+    p_idempotency_key: `api-dispatch-${reportId}`, p_incident_id: reportId, p_unit_id: unit,
+    p_priority: 'high', p_mission_brief: 'Evacuate', p_dataset_mode: 'live_demo',
+  })
+  assert.equal(dispatched.data.ok, true, JSON.stringify(dispatched))
+
+  const open = await get(helper, '/api/companion?view=open-incidents')
+  assert.equal(open.status, 200)
+  assert.ok(open.body.incidents.some((i) => i.reportId === reportId))
+  assert.equal((await get(victim, '/api/companion?view=open-incidents')).status, 403)
+
+  assert.equal((await post(helper, '/api/companion', { action: 'claim', reportId })).body.code, 'idempotency_key_required')
+  const claimed = await post(helper, '/api/companion', { action: 'claim', reportId }, 'api-claim-00001')
+  assert.equal(claimed.status, 201, JSON.stringify(claimed.body))
+  assert.equal(claimed.body.orderId, dispatched.data.order.id)
+  assert.equal((await post(helper, '/api/companion', { action: 'claim', reportId }, 'api-claim-00001')).status, 200)
+  const second = await post(helper2, '/api/companion', { action: 'claim', reportId }, 'api-claim-00002')
+  assert.equal(second.status, 409)
+  assert.equal(second.body.code, 'already_claimed')
+  assert.equal((await post(victim, '/api/companion', { action: 'claim', reportId }, 'api-claim-00003')).status, 403)
+
+  const mine = await get(helper, '/api/companion?view=assignments')
+  assert.ok(mine.body.assignments.some((a) => a.reportId === reportId))
+  assert.ok(!(await get(helper2, '/api/companion?view=open-incidents')).body.incidents.some((i) => i.reportId === reportId))
 })

@@ -50,6 +50,8 @@ export const COMPANION_STATUS_BY_CODE: Record<string, number> = {
   order_closed: 409,
   simulation_not_running: 409,
   race_check_disabled: 403,
+  already_claimed: 409,
+  rate_limited: 429,
 }
 
 /** The race check only runs where the server opts in; it is off unless this is set. */
@@ -78,6 +80,8 @@ function sendMutation(res: ServerResponse, outcome: Outcome | null) {
   }
   if (typeof outcome.replayed === 'boolean') markReplay(res, outcome.replayed, outcome.requestHash)
   if (outcome.ok === false) {
+    const retryAfter = (outcome.details as { retryAfterSeconds?: unknown } | undefined)?.retryAfterSeconds
+    if (outcome.code === 'rate_limited' && typeof retryAfter === 'number') res.setHeader('Retry-After', String(retryAfter))
     sendJson(res, COMPANION_STATUS_BY_CODE[outcome.code ?? ''] ?? 422, {
       error: outcome.message ?? outcome.code, code: outcome.code,
       ...(outcome.details !== undefined ? { details: outcome.details } : {}),
@@ -125,10 +129,13 @@ async function handleGet(ctx: AuthenticatedContext, req: IncomingMessage, res: S
     case 'assignments':
       if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
       return sendRead(res, ctx.db, 'companion_my_assignments', { p_dataset_mode: datasetMode(q.get('mode')) }, 'assignments')
+    case 'open-incidents':
+      if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
+      return sendRead(res, ctx.db, 'companion_open_incidents', { p_dataset_mode: datasetMode(q.get('mode')) }, 'incidents')
     case 'race':
       return sendJson(res, 200, { enabled: ctx.role === 'admin' && raceCheckEnabled() })
     default:
-      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, assignments or race.')
+      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, assignments, open-incidents or race.')
   }
 }
 
@@ -165,6 +172,19 @@ async function handleFieldUpdate(ctx: AuthenticatedContext, req: IncomingMessage
     p_dataset_mode: datasetMode(body.datasetMode),
   })
   if (error) return fail(res, 500, 'database_error', 'The field update could not be stored.')
+  sendMutation(res, data as Outcome)
+}
+
+async function handleClaim(ctx: AuthenticatedContext, req: IncomingMessage, body: Record<string, unknown>, res: ServerResponse) {
+  if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
+  const key = readIdempotencyKey(req, body)
+  if (!key.ok) return fail(res, 400, key.code, key.message)
+  const { data, error } = await rpc(ctx.db, 'companion_claim_incident', {
+    p_idempotency_key: key.key,
+    p_report_id: typeof body.reportId === 'string' ? body.reportId : null,
+    p_dataset_mode: datasetMode(body.datasetMode),
+  })
+  if (error) return fail(res, 500, 'database_error', 'The claim could not be stored.')
   sendMutation(res, data as Outcome)
 }
 
@@ -234,6 +254,8 @@ export function createCompanionHandler(authenticate: Authenticator = authenticat
           return await handleReport(ctx, req, body, res)
         case 'field_update':
           return await handleFieldUpdate(ctx, req, body, res)
+        case 'claim':
+          return await handleClaim(ctx, req, body, res)
         case 'race_setup':
         case 'race_teardown':
           if (ctx.role !== 'admin') return fail(res, 403, 'forbidden', 'Only administrators can run the race check.')
@@ -242,7 +264,7 @@ export function createCompanionHandler(authenticate: Authenticator = authenticat
           }
           return body.action === 'race_setup' ? await handleRaceSetup(ctx, res) : await handleRaceTeardown(ctx, body, res)
         default:
-          return fail(res, 400, 'invalid_input', 'Unknown action. Use report or field_update.')
+          return fail(res, 400, 'invalid_input', 'Unknown action. Use report, claim or field_update.')
       }
     } catch (error) {
       fail(res, 500, 'internal_error', error instanceof Error ? error.message : 'Companion request failed.')
