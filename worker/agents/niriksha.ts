@@ -46,9 +46,93 @@ export function scoreRisk(metrics: ObservationMetrics): { level: RiskLevel; scor
   return { level, score, reasons }
 }
 
+interface MatchCandidate {
+  incidentId: string
+  matchedReportId: string
+  band: 'link' | 'review' | 'possibly_related'
+  score: number
+  reasons: string[]
+}
+
+interface ReportContext {
+  reportId: string
+  category: string
+  locality: string
+  district: string
+  activeIncidentId: string | null
+  match: {
+    decision: 'new' | 'link' | 'review' | 'none'
+    incidentId: string | null
+    score: number | null
+    reasons: string[]
+    ambiguous: boolean
+    candidates: MatchCandidate[]
+  } | null
+}
+
+interface IncidentReviewContext {
+  incidentId: string
+  status: string
+  primaryReportId: string | null
+  primaryReviewReason: string | null
+  linkedCandidates: Array<{ reportId: string; score: number | null }>
+}
+
+/**
+ * Consolidation: the database decides the match (niriksha_match_report) and
+ * decides it again under locks when the action runs, so a plan made on stale
+ * data fails as stale_consolidation and is re-planned on the next attempt.
+ */
+async function consolidate(task: Parameters<Agent['handle']>[0], db: Parameters<Agent['handle']>[1]['db']) {
+  const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)
+  const context = await db.rpc<ReportContext | null>('niriksha_report_context', { p_report_id: reportId })
+  if (!context || context.activeIncidentId || !context.match || context.match.decision === 'none') return []
+  const { match } = context
+  const decision = match.decision as 'new' | 'link' | 'review'
+  const summary =
+    decision === 'link'
+      ? `Same incident as ${match.incidentId} (score ${match.score}): ${match.reasons.join('; ')}.`
+      : decision === 'review'
+        ? `Possible duplicate of ${match.candidates.map((c) => `${c.incidentId} (${c.score})`).join(', ')}${match.ambiguous ? ', ambiguous' : ''}; kept separate for a helper to review.`
+        : 'No matching open incident; opening a new incident.'
+  return [
+    {
+      actionType: 'niriksha.consolidate_report' as const,
+      targetId: reportId,
+      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates },
+      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}`,
+      // One plan per attempt: a stale plan fails and the retry decides again.
+      idempotencyKey: `niriksha.consolidate:${reportId}:${task.event.id}:${task.attempt}`,
+    },
+  ]
+}
+
+async function reviewPrimary(task: Parameters<Agent['handle']>[0], db: Parameters<Agent['handle']>[1]['db']) {
+  const incidentId = String(task.event.payload.incidentId ?? task.event.aggregateId)
+  const incident = await db.rpc<IncidentReviewContext | null>('niriksha_incident_context', { p_incident_id: incidentId })
+  if (!incident || incident.status !== 'open' || !incident.primaryReviewReason) return []
+  const replacement = incident.linkedCandidates[0]
+  const why = incident.primaryReviewReason === 'primary_disputed' ? 'was disputed' : 'was withdrawn'
+  return [
+    {
+      actionType: 'niriksha.replace_primary' as const,
+      targetId: incidentId,
+      args: replacement
+        ? { incidentId, newReportId: replacement.reportId, close: false, reason: `Primary ${incident.primaryReportId} ${why}` }
+        : { incidentId, newReportId: null, close: true, reason: `Primary ${incident.primaryReportId} ${why}; no other report remains` },
+      rationale: replacement
+        ? `Primary report ${incident.primaryReportId} ${why}. Proposing ${replacement.reportId} as the new primary; existing dispatch orders keep their report.`
+        : `Primary report ${incident.primaryReportId} ${why} and no linked report can replace it; proposing to close ${incidentId}.`,
+      idempotencyKey: `niriksha.replace_primary:${incidentId}:${task.event.id}`,
+    },
+  ]
+}
+
 export const niriksha: Agent = {
   name: 'NIRIKSHA',
   async handle(task, { db }) {
+    if (task.event.type === 'incident.reported') return consolidate(task, db)
+    if (task.event.type === 'incident.primary_review_needed') return reviewPrimary(task, db)
     if (task.event.type !== 'observation.recorded') return []
     const observationId = String(task.event.payload.observationId ?? task.event.aggregateId)
     const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics } | null>(

@@ -57,6 +57,16 @@ export async function seedBrahmavarFlood(db: AgentDb, ownerId: string): Promise<
       assistanceNeeds: ['medical', 'evacuation'],
       reportedImpacts: { peopleAffected: 1, reportedInjuries: 1, vulnerablePeople: 1, peopleTrapped: 1 },
     },
+    {
+      // A second citizen reporting the same rooftop rescue about 300 m away: NIRIKSHA links it to
+      // the first report's incident, so there is one dispatch and both citizens are kept informed.
+      category: 'flooding',
+      urgency: 'high',
+      summary: 'Sita river overflowing at Brahmavar bridge, family on a roof needs a boat',
+      location: { label: 'Brahmavar bridge road', ...BRAHMAVAR, latitude: 13.4385, longitude: 74.744 },
+      assistanceNeeds: ['rescue'],
+      reportedImpacts: { peopleAffected: 5, reportedInjuries: 0, vulnerablePeople: 2, peopleTrapped: 5 },
+    },
   ]) {
     incidents.push(await db.rpc<string>('sim_create_incident', { p_run_id: runId, p_owner_id: ownerId, p_report: report }))
   }

@@ -10,7 +10,7 @@ import type { Agent } from './agents/types.ts'
 export const AGENTS: Record<AgentName, Agent> = { NIRIKSHA: niriksha, TATPAR: tatpar, RAKSHA: raksha, SANDESH: sandesh }
 
 /** Execution failures worth retrying: the agent re-plans on the next attempt (for example, another unit). */
-const RETRYABLE_EXECUTION_CODES = new Set(['unit_unavailable', 'execution_error'])
+const RETRYABLE_EXECUTION_CODES = new Set(['unit_unavailable', 'execution_error', 'stale_consolidation'])
 
 class TaskError extends Error {
   readonly retryable: boolean

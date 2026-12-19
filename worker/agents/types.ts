@@ -33,6 +33,20 @@ export interface IncidentContext {
   priorityOverride: string | null
   activeOrder: { id: string; unitId: string; unitName: string; status: string; priority: string } | null
   latestOrder: { id: string; unitId: string; unitName: string; status: string; outcome: Record<string, unknown> | null } | null
+  /** The consolidated incident this report currently belongs to (null until NIRIKSHA has consolidated it). */
+  incident: {
+    incidentId: string
+    status: string
+    role: 'primary' | 'linked'
+    membershipId: number
+    primaryReportId: string | null
+    priority: string | null
+    prioritySource: string | null
+    overrideSupersededBy: string | null
+    assistanceNeeds: string[]
+    members: Array<{ reportId: string; role: string; membershipId: number; effectivePriority: string | null; counted: boolean }>
+    activeOrder: { id: string; priority: string; status: string; unitName: string } | null
+  } | null
 }
 
 export async function loadIncident(db: AgentDb, reportId: string): Promise<IncidentContext | null> {

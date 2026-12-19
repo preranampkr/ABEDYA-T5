@@ -6,10 +6,10 @@ modules, not agents.
 
 | Agent | Name | Responsibility | Consumes | Proposes |
 |---|---|---|---|---|
-| NIRIKSHA | निरीक्षा | Incident intelligence: watches environmental data and raises risk events | `observation.recorded` | `niriksha.record_risk` |
-| TATPAR | तत्पर | Triage and assessment: sets the authoritative priority and verifies incidents | `incident.reported`, `incident.assessed` | `tatpar.assess_incident`, `tatpar.verify_incident` |
-| RAKSHA | रक्षा | Resource allocation and dispatch | `incident.verified` | `raksha.dispatch_unit` |
-| SANDESH | संदेश | Communication and alerts, built only from verified facts | `incident.assessed`, `dispatch.*`, `risk.assessed` | `sandesh.citizen_update`, `sandesh.public_alert` |
+| NIRIKSHA | निरीक्षा | Incident intelligence: watches environmental data, raises risk events and consolidates duplicate reports into incidents | `observation.recorded`, `incident.reported`, `incident.primary_review_needed` | `niriksha.record_risk`, `niriksha.consolidate_report`, `niriksha.replace_primary` |
+| TATPAR | तत्पर | Triage and assessment: sets the authoritative priority of every report and verifies each incident's primary report | `incident.consolidated`, `incident.assessed`, `incident.primary_changed` | `tatpar.assess_incident`, `tatpar.verify_incident`, `tatpar.review_incident_priority` |
+| RAKSHA | रक्षा | Resource allocation and dispatch, one response per incident | `incident.verified`, `incident.priority_changed` | `raksha.dispatch_unit`, `raksha.review_response` |
+| SANDESH | संदेश | Communication and alerts, built only from verified facts | `incident.assessed`, `incident.consolidated`, `incident.primary_changed`, `dispatch.*`, `risk.assessed` | `sandesh.citizen_update`, `sandesh.public_alert` |
 
 Former names: NIRIKSHA was DRISHTI, TATPAR was MEDHA, RAKSHA was SENA, SANDESH
 was VANI. The rename only changes what users see. Database tables (`medha_*`,
@@ -39,6 +39,36 @@ deterministic guards, and then calls the existing authoritative core function
 (`medha_assess_core`, `medha_review_core`, `sena_commit_assignment_core`, ...).
 These functions re-check every invariant, including row locks, unit
 availability and the rule that simulated and real records never mix.
+
+## Incident consolidation (NIRIKSHA)
+
+Duplicate citizen reports are grouped into consolidated incidents (`niriksha_incidents`,
+`INC-0001`). Reports are never edited; membership (`niriksha_incident_reports`) is
+append-only history. A report has at most one active membership, and an incident
+has exactly one active primary report (partial unique indexes plus a deferred
+commit-time check). Assessment, verification and dispatch stay keyed on report
+ids; only the primary is verified and dispatched, and existing dispatch orders are
+never rewritten (`niriksha_dispatch_links` records which incident an order belongs to).
+
+- **Matching** (`niriksha_score_pair`): distance, category, time and specific-word
+  overlap (generic emergency words do not count). A report is linked automatically only
+  when the total is at least 0.75, the non-text evidence alone is at least 0.55, both
+  reports have coordinates no more than 1 km apart, and exactly one incident matches.
+  Anything weaker becomes its own incident plus a candidate for a helper
+  (`niriksha_confirm_match` / `niriksha_reject_match`). Thresholds live in the
+  `niriksha.consolidate_report` policy guards.
+- **Concurrency**: each consolidation takes advisory locks on its area (0.05° cells and its
+  locality) and decides again under the locks; a stale plan fails and is re-planned.
+- **Helpers** can unlink a wrongly linked report (`niriksha_unlink_report`), replace a primary
+  (`niriksha_replace_primary`) and set an incident priority (`niriksha_set_incident_priority`).
+  A disputed or withdrawn primary raises an escalated replacement decision; it is never
+  replaced automatically.
+- **Priority**: an incident's priority is computed (incident override, else the highest
+  member priority). Inputs only mark the incident; one comparison at commit emits at most
+  one `incident.priority_changed` per transaction, and RAKSHA turns a rise above an active
+  order into a human review.
+- **SANDESH** sends each logical notification once (`sandesh_messages.logical_key` is unique)
+  to every active member of the incident, and every message records its incident and source event.
 
 ## Execution modes
 

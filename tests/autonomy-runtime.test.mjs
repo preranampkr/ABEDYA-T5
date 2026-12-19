@@ -133,7 +133,7 @@ test('simulated flood: agents chain autonomously from report to dispatch to citi
   // Every event in the chain shares the incident as correlation id.
   const chain = await t.query(`select event_type from public.agent_events where correlation_id = $1 order by id`, [incident])
   assert.deepEqual(chain.map((e) => e.event_type), [
-    'incident.reported', 'incident.assessed', 'incident.verified', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved',
+    'incident.reported', 'incident.consolidated', 'incident.assessed', 'incident.verified', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved',
   ])
   await service('sim_end_run', { p_run_id: run })
 })
@@ -201,15 +201,18 @@ test('the global cap and agent switches override policies immediately', async ()
   const run = await startRun('Cap drill')
   const incident = (await service('sim_create_incident', { p_run_id: run, p_owner_id: citizen, p_report: simIncident() })).data
   await runUntilIdle(runtime())
-  const [assess] = await actionsFor(incident)
-  assert.equal(assess.status, 'shadowed')
+  // Under the shadow cap even NIRIKSHA's consolidation is only recorded, so nothing downstream runs.
+  const [consolidate] = await actionsFor(incident)
+  assert.deepEqual([consolidate.action_type, consolidate.status], ['niriksha.consolidate_report', 'shadowed'])
   assert.equal((await t.query('select count(*)::int as n from public.medha_incident_analysis where report_id = $1', [incident]))[0].n, 0, 'shadow mode changes nothing')
 
   assert.equal((await cap('automatic')).data.ok, true)
   assert.equal((await t.rpc(admin, 'set_agent_enabled', { p_agent: 'TATPAR', p_enabled: false, p_reason: 'Pause triage for review' })).data.ok, true)
   const second = (await service('sim_create_incident', { p_run_id: run, p_owner_id: citizen, p_report: simIncident() })).data
   await runUntilIdle(runtime())
-  assert.equal((await actionsFor(second))[0].status, 'shadowed', 'a disabled agent only records proposals')
+  const secondActions = await actionsFor(second)
+  assert.equal(secondActions.find((a) => a.action_type === 'niriksha.consolidate_report').status, 'executed')
+  assert.equal(secondActions.find((a) => a.action_type === 'tatpar.assess_incident').status, 'shadowed', 'a disabled agent only records proposals')
   assert.equal((await t.rpc(admin, 'set_agent_enabled', { p_agent: 'TATPAR', p_enabled: true, p_reason: 'Resume triage' })).data.ok, true)
 
   const audit = await t.query(`select action from public.audit_records where action in ('autonomy_cap_changed', 'agent_enabled_changed') order by created_at`)
@@ -269,22 +272,24 @@ test('proposals are idempotent and only the owning agent may propose an action',
 test('leases recover crashed workers, failures back off, and exhausted tasks are dead-lettered', async () => {
   const run = await startRun('Worker crash')
   const incident = (await service('sim_create_incident', { p_run_id: run, p_owner_id: citizen, p_report: simIncident() })).data
-  const claimed = (await service('agent_claim_tasks', { p_worker: 'crashing-worker', p_agents: '{TATPAR}', p_limit: 1, p_lease_seconds: 30 })).data
+  const claimed = (await service('agent_claim_tasks', { p_worker: 'crashing-worker', p_agents: '{NIRIKSHA}', p_limit: 1, p_lease_seconds: 30 })).data
   assert.equal(claimed.length, 1)
   // The worker dies; its lease expires.
   await t.query(`update public.agent_tasks set lease_expires_at = now() - interval '1 second' where id = $1`, [claimed[0].taskId])
   await runUntilIdle(runtime('replacement-worker'))
   const [task] = await t.query('select status, attempt, lease_owner from public.agent_tasks where id = $1', [claimed[0].taskId])
   assert.deepEqual(task, { status: 'succeeded', attempt: 2, lease_owner: null })
+  assert.equal((await actionsFor(incident)).filter((a) => a.action_type === 'niriksha.consolidate_report').length, 1, 'no duplicate consolidation')
   assert.equal((await actionsFor(incident)).filter((a) => a.action_type === 'tatpar.assess_incident').length, 1, 'no duplicate assessment')
+  assert.equal((await t.query('select count(*)::int as n from public.niriksha_incident_reports where report_id = $1', [incident]))[0].n, 1)
 
   // Failures retry with backoff, then go dead with an event.
   const event = (await t.query(`select id from public.agent_events where event_type = 'incident.reported' and aggregate_id = $1`, [incident]))[0].id
   const [{ id: taskId }] = await t.query(
-    `insert into public.agent_tasks (agent, event_id, correlation_id, max_attempts) values ('NIRIKSHA', $1, 'test', 2) returning id`, [event])
+    `insert into public.agent_tasks (agent, event_id, correlation_id, max_attempts) values ('TATPAR', $1, 'test', 2) returning id`, [event])
   for (const expected of ['pending', 'dead']) {
     await t.query(`update public.agent_tasks set run_after = now() where id = $1`, [taskId])
-    await service('agent_claim_tasks', { p_worker: 'w', p_agents: '{NIRIKSHA}', p_limit: 5, p_lease_seconds: 30 })
+    await service('agent_claim_tasks', { p_worker: 'w', p_agents: '{TATPAR}', p_limit: 5, p_lease_seconds: 30 })
     assert.equal((await service('agent_fail_task', { p_task_id: taskId, p_worker: 'w', p_error: 'boom', p_retryable: true })).data, expected)
   }
   const [backoff] = await t.query('select status, last_error from public.agent_tasks where id = $1', [taskId])
@@ -297,7 +302,7 @@ test('a unit taken between planning and execution is never dispatched; the decis
   const run = await startRun('Race')
   const alpha = (await service('sim_create_unit', { p_run_id: run, p_unit: { name: 'Alpha', agency: 'SDRF', capabilities: ['water_rescue'], location: UDUPI_BASE } })).data
   const incident = (await service('sim_create_incident', { p_run_id: run, p_owner_id: citizen, p_report: simIncident() })).data
-  await runUntilIdle({ ...runtime(), agents: ['TATPAR', 'SANDESH'] })
+  await runUntilIdle({ ...runtime(), agents: ['NIRIKSHA', 'TATPAR', 'SANDESH'] })
 
   // Another operator takes Alpha after RAKSHA has read the candidates but before it proposes.
   const base = agentDb()
@@ -356,7 +361,7 @@ test('the agents API applies human decisions through audited RPCs and keeps simu
   const started = await call(admin, 'admin', { operation: 'simulate' })
   assert.equal(started.status, 200, JSON.stringify(started.body))
   assert.equal(started.body.simulated, true)
-  assert.equal(started.body.incidents.length, 2)
+  assert.equal(started.body.incidents.length, 3, 'two incidents plus a duplicate report of the first')
   const units = await t.query('select name, simulation_run_id from public.sena_response_units where simulation_run_id = $1', [started.body.runId])
   assert.ok(units.length === 3 && units.every((u) => u.name.startsWith('[SIM] ')))
 
@@ -364,7 +369,18 @@ test('the agents API applies human decisions through audited RPCs and keeps simu
   const orders = await t.query(
     `select o.unit_name from public.sena_dispatch_orders o join public.sanket_reports r on r.id = o.incident_id
      where r.simulation_run_id = $1 order by o.incident_id`, [started.body.runId])
-  assert.deepEqual(orders.map((o) => o.unit_name), ['[SIM] Swift Water Rescue Team', '[SIM] Medical Response Team'])
+  assert.deepEqual(orders.map((o) => o.unit_name), ['[SIM] Swift Water Rescue Team', '[SIM] Medical Response Team'],
+    'the duplicate report gets no dispatch of its own')
+  const [first, , duplicate] = started.body.incidents
+  const membership = await t.query(
+    `select report_id, role, incident_id from public.niriksha_incident_reports where report_id = any($1::text[]) and ended_at is null order by report_id`,
+    [`{${first},${duplicate}}`])
+  assert.equal(membership.length, 2)
+  assert.equal(membership[0].incident_id, membership[1].incident_id, 'the duplicate is linked to the first report\'s incident')
+  assert.deepEqual(membership.map((m) => [m.report_id, m.role]), [[first, 'primary'], [duplicate, 'linked']])
+  const notices = await t.query(`select body from public.sandesh_messages where report_id = $1 order by published_at`, [duplicate])
+  assert.match(notices[0].body, new RegExp(`linked to incident ${membership[0].incident_id}`))
+  assert.ok(notices.some((n) => /Swift Water Rescue Team has been dispatched/.test(n.body)), 'the linked citizen hears about the dispatch')
 
   assert.equal((await call(helper, 'helper', { operation: 'set_cap', mode: 'shadow', reason: 'Not allowed for helpers' })).status, 403)
   const bad = await call(helper, 'helper', { operation: 'decide', actionId: '00000000-0000-0000-0000-000000000000', decision: 'approve', reason: 'Looks right to me' })

@@ -1,19 +1,25 @@
+import type { ProposedAction } from '../../packages/contracts/index.ts'
 import { loadIncident, type Agent } from './types.ts'
 
 /**
- * TATPAR: on a new incident, has the authoritative MEDHA priority computed
- * (medha_calculate_priority, in SQL). Once assessed, proposes verification;
+ * TATPAR: when NIRIKSHA has placed a report in an incident, has the
+ * authoritative MEDHA priority computed for it (every report keeps its own
+ * assessment). Verification is proposed only for an incident's primary report;
  * the execution policy decides whether that runs automatically.
  */
 export const tatpar: Agent = {
   name: 'TATPAR',
   async handle(task, { db }) {
-    const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)
+    const reportId = String(
+      task.event.type === 'incident.primary_changed' ? task.event.payload.newReportId : task.event.payload.reportId ?? task.event.aggregateId,
+    )
     const incident = await loadIncident(db, reportId)
     if (!incident || ['resolved', 'closed'].includes(incident.report.status)) return []
 
-    if (task.event.type === 'incident.reported') {
-      return [
+    // incident.reported is routed to NIRIKSHA from Phase 2 on. A TATPAR task queued for it before
+    // the migration is handled like incident.consolidated, so its report is still assessed.
+    if (task.event.type === 'incident.consolidated' || task.event.type === 'incident.reported') {
+      const consolidated: ProposedAction[] = [
         {
           actionType: 'tatpar.assess_incident',
           targetId: reportId,
@@ -22,23 +28,50 @@ export const tatpar: Agent = {
           idempotencyKey: `tatpar.assess:${reportId}:${task.event.id}`,
         },
       ]
+      // A report that was already assessed (for example, unlinked into its own incident) produces
+      // no new incident.assessed event when its assessment is unchanged, so verify it now.
+      if (incident.incident?.role === 'primary' && incident.report.verificationStatus === 'unverified' && incident.assessment) {
+        consolidated.push(verification(reportId, incident.assessment))
+      }
+      return consolidated
     }
 
-    if (task.event.type === 'incident.assessed' && incident.report.verificationStatus === 'unverified' && incident.assessment) {
-      const { priority, score, confidence } = incident.assessment
-      return [
-        {
-          actionType: 'tatpar.verify_incident',
-          targetId: reportId,
-          args: {
-            reportId,
-            note: `TATPAR verification: ${priority} priority, score ${score}, confidence ${Number(confidence).toFixed(2)}.`,
-          },
-          rationale: `Assessed ${priority} (score ${score}, confidence ${Number(confidence).toFixed(2)}). Verification lets RAKSHA allocate resources.`,
-          idempotencyKey: `tatpar.verify:${reportId}`,
-        },
-      ]
+    const proposals: ProposedAction[] = []
+    const summary = incident.incident
+    // A manual incident priority is never lifted automatically: if this report is now assessed
+    // above it, a helper is asked to review.
+    if (task.event.type === 'incident.assessed' && summary?.overrideSupersededBy === reportId) {
+      proposals.push({
+        actionType: 'tatpar.review_incident_priority',
+        targetId: summary.primaryReportId ?? reportId,
+        args: { incidentId: summary.incidentId, overrideSupersededBy: reportId, priority: summary.priority },
+        rationale: `${summary.incidentId} has a manual priority of ${summary.priority}, but report ${reportId} is assessed higher. The override is kept until a helper reviews it.`,
+        idempotencyKey: `tatpar.review_priority:${summary.incidentId}:${reportId}:${task.event.id}`,
+      })
     }
-    return []
+
+    // Verification is for the incident's primary report only; linked reports never trigger RAKSHA.
+    if (summary && summary.role !== 'primary') return proposals
+    const verifyNow =
+      (task.event.type === 'incident.assessed' || task.event.type === 'incident.primary_changed') &&
+      incident.report.verificationStatus === 'unverified' && incident.assessment
+    if (verifyNow && incident.assessment) {
+      proposals.push(verification(reportId, incident.assessment))
+    }
+    return proposals
   },
+}
+
+function verification(reportId: string, assessment: { priority: string; score: number; confidence: number }): ProposedAction {
+  const { priority, score, confidence } = assessment
+  return {
+    actionType: 'tatpar.verify_incident',
+    targetId: reportId,
+    args: {
+      reportId,
+      note: `TATPAR verification: ${priority} priority, score ${score}, confidence ${Number(confidence).toFixed(2)}.`,
+    },
+    rationale: `Assessed ${priority} (score ${score}, confidence ${Number(confidence).toFixed(2)}). Verification lets RAKSHA allocate resources.`,
+    idempotencyKey: `tatpar.verify:${reportId}`,
+  }
 }

@@ -21,6 +21,10 @@ export const EVENT_TYPES = [
   'incident.reported',
   'incident.assessed',
   'incident.verified',
+  'incident.consolidated',
+  'incident.primary_review_needed',
+  'incident.primary_changed',
+  'incident.priority_changed',
   'dispatch.committed',
   'dispatch.stage_changed',
   'dispatch.resolved',
@@ -33,9 +37,13 @@ export type EventType = (typeof EVENT_TYPES)[number]
 
 export const ACTION_TYPES = [
   'niriksha.record_risk',
+  'niriksha.consolidate_report',
+  'niriksha.replace_primary',
   'tatpar.assess_incident',
   'tatpar.verify_incident',
+  'tatpar.review_incident_priority',
   'raksha.dispatch_unit',
+  'raksha.review_response',
   'sandesh.citizen_update',
   'sandesh.public_alert',
 ] as const
@@ -60,32 +68,32 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     name: 'NIRIKSHA',
     nativeName: 'निरीक्षा',
     title: 'Incident Intelligence',
-    responsibility: 'Monitors environmental data and generates risk events.',
-    consumes: ['observation.recorded'],
-    proposes: ['niriksha.record_risk'],
+    responsibility: 'Monitors environmental data, generates risk events and consolidates duplicate reports into incidents.',
+    consumes: ['observation.recorded', 'incident.reported', 'incident.primary_review_needed'],
+    proposes: ['niriksha.record_risk', 'niriksha.consolidate_report', 'niriksha.replace_primary'],
   },
   TATPAR: {
     name: 'TATPAR',
     nativeName: 'तत्पर',
     title: 'Triage and Assessment',
     responsibility: 'Computes authoritative incident priority and verifies assessed incidents.',
-    consumes: ['incident.reported', 'incident.assessed'],
-    proposes: ['tatpar.assess_incident', 'tatpar.verify_incident'],
+    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed'],
+    proposes: ['tatpar.assess_incident', 'tatpar.verify_incident', 'tatpar.review_incident_priority'],
   },
   RAKSHA: {
     name: 'RAKSHA',
     nativeName: 'रक्षा',
     title: 'Resource Allocation and Dispatch',
     responsibility: 'Matches available response units to verified incidents and commits dispatches.',
-    consumes: ['incident.verified'],
-    proposes: ['raksha.dispatch_unit'],
+    consumes: ['incident.verified', 'incident.priority_changed'],
+    proposes: ['raksha.dispatch_unit', 'raksha.review_response'],
   },
   SANDESH: {
     name: 'SANDESH',
     nativeName: 'संदेश',
     title: 'Communication and Alerts',
     responsibility: 'Publishes citizen updates and public alerts built only from verified system facts.',
-    consumes: ['incident.assessed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'risk.assessed'],
+    consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'risk.assessed'],
     proposes: ['sandesh.citizen_update', 'sandesh.public_alert'],
   },
 }
@@ -152,6 +160,18 @@ export function validateProposal(agent: AgentName, proposal: ProposedAction): st
       if (!RISK_LEVELS.includes(args.level as RiskLevel)) problems.push('level must be low, moderate, high or severe')
       if (!Number.isInteger(args.score) || (args.score as number) < 0 || (args.score as number) > 100) problems.push('score must be 0-100')
       if (!Array.isArray(args.reasons)) problems.push('reasons must be a list')
+      break
+    case 'niriksha.consolidate_report':
+      if (!['new', 'link', 'review'].includes(args.decision as string)) problems.push('decision must be new, link or review')
+      if (args.decision === 'link' && !isString(args.incidentId, 40)) problems.push('incidentId is required to link')
+      break
+    case 'niriksha.replace_primary':
+      if (args.close !== true && !isString(args.newReportId, 200)) problems.push('newReportId is required unless closing')
+      if (!isString(args.reason, 1000)) problems.push('reason is required')
+      break
+    case 'tatpar.review_incident_priority':
+    case 'raksha.review_response':
+      if (!isString(args.incidentId, 40)) problems.push('incidentId is required')
       break
     case 'tatpar.assess_incident':
       break
