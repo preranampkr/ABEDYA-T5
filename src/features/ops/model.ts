@@ -267,12 +267,53 @@ export interface Snapshot {
   field: FieldActivity | null
   /** Reports sent from anonymous (unverified-identity) sessions (public.ops_unverified_report_ids). */
   unverified: string[] | null
+  /** Open citizen reports NIRIKSHA has not placed in an incident (public.ops_reports_without_incident). */
+  loose: LooseReport[] | null
+  /** Reports an administrator closed without a response (public.sanket_report_dismissals). */
+  dismissals: DismissalRow[] | null
+}
+
+export type DismissalCategory = 'duplicate' | 'false_report' | 'test_record' | 'no_help_needed' | 'out_of_area' | 'other'
+export const DISMISSAL_CATEGORIES: Array<[DismissalCategory, string]> = [
+  ['duplicate', 'Duplicate of another report'],
+  ['false_report', 'Could not be confirmed as real'],
+  ['test_record', 'Test report'],
+  ['no_help_needed', 'Help no longer needed'],
+  ['out_of_area', 'Outside the service area'],
+  ['other', 'Other'],
+]
+export const dismissalLabel = (category: string) => DISMISSAL_CATEGORIES.find(([c]) => c === category)?.[1] ?? category
+
+export interface LooseReport {
+  id: string
+  summary: string
+  category: string
+  urgency: Priority
+  status: string
+  verification: string
+  locality: string | null
+  district: string | null
+  createdAt: string
+  dataset: 'live' | 'test_fixture' | 'simulation'
+  unverifiedIdentity: boolean
+}
+
+export interface DismissalRow {
+  report_id: string
+  category: DismissalCategory
+  reason: string
+  previous_status: string
+  incident_id: string | null
+  incident_closed: boolean
+  cancelled_action_ids: string[]
+  dismissed_by_label: string
+  dismissed_at: string
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null,
+  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null,
 }
 
 // ---------------------------------------------------------------------------

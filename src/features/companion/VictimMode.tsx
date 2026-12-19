@@ -255,6 +255,15 @@ function MyReports({ refreshKey }: { refreshKey: string }) {
       {reports?.length === 0 && <p className="cmp-muted">You have not sent a report yet.</p>}
       <ul className="cmp-tracker">
         {reports?.map((r) => {
+          if (r.dismissal) {
+            return (
+              <li key={r.id}>
+                <p className="cmp-tracker-head"><strong>{r.summary}</strong><span>{r.id} · {new Date(r.createdAt).toLocaleString()}</span></p>
+                <p className="cmp-warn">Closed without sending a team: {r.dismissal.message}.</p>
+                <p className="cmp-muted">If you still need help, send a new report or call 112.</p>
+              </li>
+            )
+          }
           const { reached, note } = progress(r)
           return (
             <li key={r.id}>

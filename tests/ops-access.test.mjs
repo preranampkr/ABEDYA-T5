@@ -125,6 +125,8 @@ test('every RPC the workspace calls refuses citizens', async () => {
     ops_system_health: {},
     ops_field_activity: { p_limit: 300 },
     ops_unverified_report_ids: {},
+    ops_reports_without_incident: { p_dataset_mode: 'live_demo' },
+    ops_dismiss_report: { p_idempotency_key: 'citizen-dismiss-0001', p_report_id: ownReport, p_category: 'test_record', p_reason: 'Trying as a citizen', p_dataset_mode: 'live_demo' },
   }
   assert.deepEqual(rpcs, Object.keys(dummy).sort(), 'the test covers exactly the RPCs the workspace calls')
   for (const [name, args] of Object.entries(dummy)) {
@@ -133,8 +135,9 @@ test('every RPC the workspace calls refuses citizens', async () => {
     assert.ok(refused, `${name} must refuse a citizen (got ${JSON.stringify(data)})`)
   }
   // Nothing changed for the citizen's report.
-  const [row] = await t.query('select verification_status from public.sanket_reports where id = $1', [ownReport])
+  const [row] = await t.query('select verification_status, status::text as status from public.sanket_reports where id = $1', [ownReport])
   assert.equal(row.verification_status, 'unverified')
+  assert.notEqual(row.status, 'closed', 'a citizen cannot dismiss a report')
   assert.equal((await t.query('select count(*)::int as n from public.medha_priority_overrides'))[0].n, 0)
   assert.equal((await t.query('select count(*)::int as n from public.niriksha_incident_priority_overrides'))[0].n, 0)
 })

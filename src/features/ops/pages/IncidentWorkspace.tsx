@@ -5,9 +5,9 @@ import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
-  ageLabel, buildTimeline, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
+  ageLabel, buildTimeline, dismissalLabel, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
-import { ActionStatusTag, Age, DecisionCard, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
+import { ActionStatusTag, Age, DecisionCard, DismissReportAction, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
 const PRIORITIES: Priority[] = ['critical', 'high', 'medium', 'low']
 
@@ -81,10 +81,16 @@ function ReportsPanel({ incident }: { incident: IncidentView }) {
   )
 }
 
+const DISMISSABLE = ['submitted', 'incoming', 'under_review']
+
 function ReportCard({ member, incident }: { member: IncidentMember; incident: IncidentView }) {
-  const { run } = useOps()
+  const { run, snapshot } = useOps()
   const { membership, report } = member
   const isPrimary = membership.id === incident.row.primary_membership_id
+  const dismissal = (snapshot.dismissals ?? []).find((d) => d.report_id === membership.report_id) ?? null
+  // The server enforces the same rules; this only hides a button that would be refused.
+  const canDismiss = !!report && DISMISSABLE.includes(report.status) && !incident.activeOrder && !dismissal
+    && (!isPrimary || incident.members.length === 1)
   const impacts = report?.reportedImpacts
   return (
     <article className={`ops-card ${isPrimary ? 'ops-card-primary' : ''}`}>
@@ -112,6 +118,11 @@ function ReportCard({ member, incident }: { member: IncidentMember; incident: In
           {membership.reasons !== null && reasonsText(membership.reasons) && <p className="ops-muted">Match evidence: {reasonsText(membership.reasons)}</p>}
         </>
       )}
+      {dismissal && (
+        <p className="ops-muted">
+          Dismissed without a dispatch ({dismissalLabel(dismissal.category)}) by {dismissal.dismissed_by_label} <Age at={dismissal.dismissed_at} />: {dismissal.reason}
+        </p>
+      )}
       <div className="ops-card-actions">
         {isPrimary && report?.verificationStatus === 'unverified' && (
           <>
@@ -125,6 +136,7 @@ function ReportCard({ member, incident }: { member: IncidentMember; incident: In
             <ReasonAction label="Unlink" tone="danger" placeholder="Why is this a different incident? (recorded)" onSubmit={(reason) => run('unlink', () => ops.unlinkReport(membership.report_id, reason))} />
           </>
         )}
+        {canDismiss && <DismissReportAction reportId={membership.report_id} />}
       </div>
     </article>
   )

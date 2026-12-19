@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type DatasetMode, type Priority, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type DatasetMode, type DismissalCategory, type Priority, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -58,6 +58,8 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['health', db.rpc('ops_system_health')],
     ['field', db.rpc('ops_field_activity', { p_limit: 300 })],
     ['unverified', db.rpc('ops_unverified_report_ids')],
+    ['loose', db.rpc('ops_reports_without_incident', { p_dataset_mode: mode })],
+    ['dismissals', db.from('sanket_report_dismissals').select('*').order('dismissed_at', { ascending: false }).limit(300)],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>
@@ -148,6 +150,13 @@ export const ops = {
     callOutcomeRpc('niriksha_replace_primary', { p_incident_id: incidentId, p_report_id: reportId, p_reason: requireReason(reason) }),
   setIncidentPriority: (incidentId: string, priority: Priority, reason: string) =>
     callOutcomeRpc('niriksha_set_incident_priority', { p_incident_id: incidentId, p_priority: priority, p_reason: requireReason(reason) }),
+
+  // Administrators: close a report that needs no response (no assignment or rescue is recorded).
+  dismissReport: (reportId: string, category: DismissalCategory, reason: string, guard: MutationGuard) =>
+    callOutcomeRpc('ops_dismiss_report', {
+      p_idempotency_key: guard.idempotencyKey, p_report_id: reportId, p_category: category,
+      p_reason: requireReason(reason), p_dataset_mode: guard.datasetMode,
+    }),
 }
 
 // ---------------------------------------------------------------------------

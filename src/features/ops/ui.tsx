@@ -4,7 +4,7 @@ import { AlertTriangle, CircleDashed, Clock3, FlaskConical, Inbox, Loader2, MapP
 import { useOps } from './OpsContext'
 import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { ops } from './data'
-import { actionStatus, ageLabel, decisionSla, dispatchRange, IRREVERSIBLE_ACTIONS, isPendingDecision, type ActionRow, type RangeFlag, type Snapshot } from './model'
+import { actionStatus, ageLabel, decisionSla, DISMISSAL_CATEGORIES, dismissalLabel, dispatchRange, IRREVERSIBLE_ACTIONS, isPendingDecision, type ActionRow, type DismissalCategory, type RangeFlag, type Snapshot } from './model'
 
 export function Panel({
   title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '', agent,
@@ -146,6 +146,34 @@ export function ReasonAction({
       </div>
       {error && <p className="ops-state ops-state-error" role="alert">{error}</p>}
     </form>
+  )
+}
+
+/**
+ * Administrators only: close a report that needs no response. The server refuses reports
+ * with a dispatch and primaries that still have linked reports; nothing is deleted.
+ */
+export function DismissReportAction({ reportId }: { reportId: string }) {
+  const { run, mode, role } = useOps()
+  const keyFor = useIdempotencyKeys()
+  const [category, setCategory] = useState<DismissalCategory>('duplicate')
+  if (role !== 'admin') return null
+  return (
+    <ReasonAction
+      label="Dismiss report"
+      tone="danger"
+      placeholder="Why does this report need no response? (recorded, not shown to the reporter)"
+      warning={<>The report closes without a dispatch. The reporter is told only: "{dismissalLabel(category)}". Waiting agent proposals for it are cancelled.</>}
+      onSubmit={(reason) => run('dismiss', () => ops.dismissReport(reportId, category, reason,
+        { idempotencyKey: keyFor(`dismiss:${reportId}:${category}:${reason.trim()}`), datasetMode: mode }))}
+    >
+      <label className="ops-filter">
+        <span>Reason category</span>
+        <select value={category} onChange={(e) => setCategory(e.target.value as DismissalCategory)}>
+          {DISMISSAL_CATEGORIES.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+        </select>
+      </label>
+    </ReasonAction>
   )
 }
 

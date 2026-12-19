@@ -62,6 +62,8 @@ export interface MyReport {
   reportsInIncident: number
   history: Array<{ status: string; at: string }>
   response: null | { stage: string; agency: string; updatedAt: string; field: null | { status: string; at: string; rescuedCount: number | null } }
+  /** Set when the response team closed the report without a dispatch (only the category is shared). */
+  dismissal?: null | { category: string; message: string; at: string }
 }
 export interface Assignment {
   reportId: string

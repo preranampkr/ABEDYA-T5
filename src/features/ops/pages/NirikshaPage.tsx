@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { inScope, latestRiskByDistrict } from '../model'
-import { Age, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
+import { dismissalLabel, inScope, latestRiskByDistrict } from '../model'
+import { Age, DismissReportAction, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
 
 const reasons = (value: unknown) => (Array.isArray(value) ? value.map(String).join(' · ') : '')
 
@@ -13,6 +13,9 @@ export default function NirikshaPage() {
   const simIncident = new Map(incidents.map((i) => [i.id, i.simulated]))
   const reports = new Map((snapshot.reports ?? []).map((r) => [r.id, r]))
 
+  // Already filtered by dataset mode on the server (public.ops_reports_without_incident).
+  const loose = snapshot.loose ?? []
+  const dismissed = (snapshot.dismissals ?? []).slice(0, 10)
   const queue = (snapshot.candidates ?? []).filter((c) => c.decision === 'pending' && inScope(simIncident.get(c.incident_id) ?? false, scope))
   const consolidated = incidents.filter((i) => i.members.length > 1 && inScope(i.simulated, scope))
   const recent = (snapshot.memberships ?? [])
@@ -61,6 +64,40 @@ export default function NirikshaPage() {
             )
           })}
         </div>
+      </Panel>
+
+      <Panel title="Reports in no incident" subtitle="Open citizen reports NIRIKSHA has not placed in an incident yet. An administrator can dismiss one that needs no response; nothing is deleted." loading={loading} error={errors.loose ?? null} empty={loose.length === 0} emptyText="Every open report is in an incident.">
+        <div className="ops-stack">
+          {loose.map((r) => (
+            <article key={r.id} className="ops-card">
+              <header className="ops-row">
+                <code>{r.id}</code>
+                <PriorityTag priority={r.urgency} />
+                <span className="ops-tag">{r.status.replace(/_/g, ' ')}</span>
+                {r.unverifiedIdentity && <span className="ops-tag">Public report · identity unverified</span>}
+                {r.dataset !== 'live' && <span className="ops-tag">{r.dataset === 'simulation' ? 'Simulated' : 'Test fixture'}</span>}
+                <span className="ops-muted"><Age at={r.createdAt} /></span>
+              </header>
+              <p>{r.summary}</p>
+              <p className="ops-muted">{r.category.replace(/_/g, ' ')} · {[r.locality, r.district].filter(Boolean).join(', ') || 'no location'}</p>
+              <div className="ops-card-actions"><DismissReportAction reportId={r.id} /></div>
+            </article>
+          ))}
+        </div>
+        {dismissed.length > 0 && (
+          <>
+            <h3 className="ops-h3">Recently dismissed</h3>
+            <ul className="ops-list ops-list-compact">
+              {dismissed.map((d) => (
+                <li key={d.report_id}>
+                  <code>{d.report_id}</code> · {dismissalLabel(d.category)} by {d.dismissed_by_label} <Age at={d.dismissed_at} />: {d.reason}
+                  {d.incident_closed && d.incident_id && <> · closed <IncidentLink id={d.incident_id} /></>}
+                  {d.cancelled_action_ids.length > 0 && ` · ${d.cancelled_action_ids.length} proposal${d.cancelled_action_ids.length === 1 ? '' : 's'} cancelled`}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </Panel>
 
       <div className="ops-grid ops-grid-2">
