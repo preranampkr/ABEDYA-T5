@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Ban, CheckCheck, ClipboardList, FlaskConical, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
+  Ban, CheckCheck, ClipboardList, FlaskConical, Hand, Inbox, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
 } from 'lucide-react'
 import type { Assignment, DatasetMode, FieldStatus } from './api'
 import { SUPPLY_ITEMS, type SupplyItem } from './supplies'
@@ -66,7 +66,81 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
       {items === null && !error && <p className="cmp-muted" role="status">Loading…</p>}
       {items?.length === 0 && <p className="cmp-card cmp-muted">{isAdmin ? 'No active dispatches in this dataset.' : 'Nothing is assigned to you right now. New assignments appear here automatically.'}</p>}
       {items?.map((a) => <AssignmentCard key={a.reportId} a={a} mode={mode} onChanged={load} />)}
+      {companion.kind === 'live' && <AvailableIncidents mode={mode} isAdmin={isAdmin} onClaimed={load} />}
     </div>
+  )
+}
+
+/**
+ * Dispatched incidents that no responder holds yet. Claiming is atomic on the server:
+ * if two responders press Claim together, one gets it and the other is told.
+ */
+function AvailableIncidents({ mode, isAdmin, onClaimed }: { mode: DatasetMode; isAdmin: boolean; onClaimed: () => Promise<void> }) {
+  const companion = useCompanionSource()
+  const [items, setItems] = useState<Assignment[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    try { setItems(await companion.openIncidents(mode)); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load available incidents') }
+  }, [mode, companion])
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0)
+    const id = window.setInterval(() => void load(), companion.pollMs)
+    return () => { window.clearTimeout(first); window.clearInterval(id) }
+  }, [load, companion.pollMs])
+
+  const claim = async (a: Assignment) => {
+    setBusy(a.reportId); setNotice(null); setError(null)
+    try {
+      const r = await companion.claim(a.reportId, mode)
+      setNotice(r.alreadyYours ? `${a.reportId} was already yours.` : `You now hold ${a.reportId}. It is listed under your assigned incidents.`)
+      await Promise.all([onClaimed(), load()])
+    } catch (e) {
+      setError(e instanceof CompanionError && e.code === 'already_claimed'
+        ? `${e.message}${(e.details as { claimedBy?: string } | null)?.claimedBy ? ` (${(e.details as { claimedBy?: string }).claimedBy})` : ''}`
+        : e instanceof Error ? e.message : 'The claim could not be sent.')
+      await load()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <section className="cmp-stack" aria-labelledby="cmp-available">
+      <h2 id="cmp-available" className="cmp-subhead"><Inbox size={18} aria-hidden="true" /> Available incidents</h2>
+      <p className="cmp-muted">Dispatched by the Command Centre and not yet held by a responder.{isAdmin ? ' Administrators approve dispatches; responders claim them.' : ''}</p>
+      {notice && <p className="cmp-ok" role="status">{notice}</p>}
+      {error && <p className="cmp-error" role="alert">{error}</p>}
+      {items === null && !error && <p className="cmp-muted" role="status">Loading…</p>}
+      {items?.length === 0 && <p className="cmp-card cmp-muted">No open incidents right now. This list refreshes automatically.</p>}
+      {items?.map((a) => (
+        <article key={a.reportId} className={`cmp-card cmp-assignment ${a.simulated ? 'is-sim' : ''}`}>
+          <header>
+            <p className="cmp-tags">
+              <span className={`cmp-tag is-${a.urgency}`}>{a.urgency}</span>
+              {a.simulated && <span className="cmp-tag is-sim"><FlaskConical size={12} aria-hidden="true" /> Simulated</span>}
+              <span className="cmp-muted">{a.reportId}</span>
+            </p>
+            <h3>{a.summary}</h3>
+            <p className="cmp-muted"><MapPin size={14} aria-hidden="true" /> {a.locality}, {a.taluk}
+              {a.peopleTrapped ? <> · <Users size={14} aria-hidden="true" /> {a.peopleTrapped} trapped</> : null}</p>
+          </header>
+          {a.order && (
+            <dl className="cmp-facts">
+              <div><dt>Dispatch</dt><dd>{a.order.id} · {STAGE_LABEL[a.order.status] ?? a.order.status} · {a.order.priority} priority</dd></div>
+              {a.unit && <div><dt>Unit</dt><dd>{a.unit.name} ({a.unit.agency})</dd></div>}
+              {a.order.missionBrief && <div><dt>Brief</dt><dd>{a.order.missionBrief}</dd></div>}
+            </dl>
+          )}
+          {!isAdmin && (
+            <button type="button" className="cmp-btn cmp-btn-primary" disabled={busy !== null} onClick={() => void claim(a)}>
+              <Hand size={16} aria-hidden="true" /> {busy === a.reportId ? 'Claiming…' : 'Claim this incident'}
+            </button>
+          )}
+        </article>
+      ))}
+    </section>
   )
 }
 

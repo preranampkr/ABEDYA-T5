@@ -175,6 +175,14 @@ export function createDemoSource(options: DemoOptions = {}): CompanionSource {
       return structuredClone(state.assignments)
     },
 
+    async openIncidents(): Promise<Assignment[]> {
+      return []
+    },
+
+    async claim() {
+      throw refuse(409, 'no_active_dispatch', 'Practice mode has no open incidents to claim.')
+    },
+
     async submitReport(report: ReportDraft) {
       if (!report.summary?.trim() || !report.location?.locality?.trim()) {
         throw refuse(422, 'invalid_report', 'Describe what is happening and where.')

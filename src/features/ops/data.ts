@@ -57,6 +57,7 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['situation', db.rpc('ops_situation_summary', { p_mode: mode, p_replay_run_id: null })],
     ['health', db.rpc('ops_system_health')],
     ['field', db.rpc('ops_field_activity', { p_limit: 300 })],
+    ['unverified', db.rpc('ops_unverified_report_ids')],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>

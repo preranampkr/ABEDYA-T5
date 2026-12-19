@@ -6,7 +6,7 @@ import SituationMap from '../SituationMap'
 import { actionPhrase, SEVERITY_COLOUR } from '../identity'
 import {
   AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, FIELD_STATUS_LABEL, fieldReportsFor, inScope,
-  isPendingDecision, isTeamBlocked, latestFieldStatus, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
+  hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
 } from '../model'
 import { useOps } from '../OpsContext'
 import { Age, DecisionCard, PriorityTag, RangeBadge, SimTag } from '../ui'
@@ -160,6 +160,7 @@ function QueueItem({ incident: i, units, now, selected, onSelect }: { incident: 
           ? <span className="cc-badge is-ok"><Route size={12} aria-hidden="true" />{order.unit_name} {stage(order.status)} · {etaText(order, unit, i)}</span>
           : <span className="cc-badge is-bad"><Users size={12} aria-hidden="true" />No team</span>}
         {blocked && <span className="cc-badge is-bad"><Ban size={12} aria-hidden="true" />Team blocked</span>}
+        {hasUnverifiedReporter(snapshot.unverified, i.members) && <span className="cc-badge is-warn"><CircleHelp size={12} aria-hidden="true" />Public report · identity unverified</span>}
         {decision && sla && (
           <span className={`cc-badge is-held is-${sla.state}`}><Clock3 size={12} aria-hidden="true" />{actionPhrase(decision.action_type)}: waiting {sla.minutes < 60 ? `${sla.minutes} min` : `${Math.floor(sla.minutes / 60)} h`}</span>
         )}
@@ -225,6 +226,7 @@ function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; 
         <div><dt>People affected</dt><dd>{impacts.length ? total('peopleAffected') : '—'}</dd></div>
         <div><dt>Trapped</dt><dd className={total('peopleTrapped') ? 'is-bad' : ''}>{impacts.length ? total('peopleTrapped') : '—'}</dd></div>
         <div><dt>Verification</dt><dd className="cc-facts-word">{report?.verificationStatus === 'verified' ? 'Verified' : 'Not verified'}</dd></div>
+        {hasUnverifiedReporter(snapshot.unverified, incident.members) && <div><dt>Reporter</dt><dd className="cc-facts-word">Public report, identity unverified</dd></div>}
       </dl>
 
       <section className="cc-drawer-section">

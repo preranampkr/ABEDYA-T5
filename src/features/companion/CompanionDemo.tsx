@@ -9,7 +9,8 @@ import HelperMode from './HelperMode'
 import './companion.css'
 
 /**
- * /companion/victim and /companion/responder: direct demo entry, no sign-in. The
+ * /companion/practice/victim and /companion/practice/responder: the simulated
+ * walkthrough, no sign-in. The
  * screens are the same ones the live companion uses, fed by the in-browser demo
  * source, which makes no network calls and touches no ABHEDYA record.
  */
@@ -23,7 +24,7 @@ export default function CompanionDemo({ mode }: { mode: 'victim' | 'responder' }
         <header className="cmp-header">
           <p className="cmp-brand">
             {responder ? <HardHat size={20} aria-hidden="true" /> : <Siren size={20} aria-hidden="true" />}
-            <strong>ABHEDYA Companion</strong> <span>{responder ? 'Responder' : 'Victim'} · Demo</span>
+            <strong>ABHEDYA Companion</strong> <span>{responder ? 'Responder' : 'Victim'} · Practice (simulated)</span>
           </p>
           <nav className="cmp-nav">
             <Link to="/companion"><ArrowLeft size={16} aria-hidden="true" /> Switch</Link>

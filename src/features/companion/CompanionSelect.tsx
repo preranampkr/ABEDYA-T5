@@ -3,9 +3,9 @@ import { ArrowRight, FlaskConical, HardHat, LogIn, Siren } from 'lucide-react'
 import './companion.css'
 
 /**
- * /companion: choose the Victim or Responder demo. Public, no sign-in. Both demos
- * run on simulated data held in this browser; nothing reaches live operations.
- * Deliberately separate from the Command Centre: no shared navigation.
+ * /companion: choose the Victim or Responder experience. Both are live: a victim
+ * reports without registering; a responder signs in. The practice walkthrough is
+ * separate and clearly simulated. No shared navigation with the Command Centre.
  */
 export default function CompanionSelect() {
   return (
@@ -16,24 +16,27 @@ export default function CompanionSelect() {
       <main className="cmp-main">
         <section className="cmp-select-intro">
           <h1>Who are you in this emergency?</h1>
-          <p className="cmp-muted">Open the experience for a person who needs help, or for a responder in the field.</p>
-          <p className="cmp-demo-note"><FlaskConical size={16} aria-hidden="true" /> Demo · simulated data. Nothing you enter leaves this browser or reaches responders.</p>
+          <p className="cmp-muted">Report an emergency as someone who needs help, or sign in as a field responder.</p>
         </section>
         <div className="cmp-select-grid">
           <Link className="cmp-select-card is-victim" to="/companion/victim">
             <Siren size={28} aria-hidden="true" />
             <strong>I need help</strong>
-            <span>Report an emergency, share your location and follow the response.</span>
-            <em>Open Victim <ArrowRight size={16} aria-hidden="true" /></em>
+            <span>Report an emergency without registering, share your location and follow the response. In immediate danger, also call 112.</span>
+            <em>Report an emergency <ArrowRight size={16} aria-hidden="true" /></em>
           </Link>
           <Link className="cmp-select-card is-responder" to="/companion/responder">
             <HardHat size={28} aria-hidden="true" />
             <strong>I'm a field responder</strong>
-            <span>See assigned incidents, report your status and update remaining supplies.</span>
-            <em>Open Responder <ArrowRight size={16} aria-hidden="true" /></em>
+            <span>Sign in to see your assignments, claim dispatched incidents and send field updates.</span>
+            <em><LogIn size={16} aria-hidden="true" /> Sign in as responder</em>
           </Link>
         </div>
-        <p className="cmp-muted cmp-select-live"><LogIn size={14} aria-hidden="true" /> Have an ABHEDYA account? <Link to="/companion/live">Sign in to the live companion</Link>.</p>
+        <section className="cmp-select-practice" aria-label="Practice walkthrough">
+          <p className="cmp-demo-note"><FlaskConical size={16} aria-hidden="true" /> Practice walkthrough: simulated data that stays in this browser and never reaches responders.</p>
+          <Link to="/companion/practice/victim">Practice: victim <ArrowRight size={14} aria-hidden="true" /></Link>
+          <Link to="/companion/practice/responder">Practice: responder <ArrowRight size={14} aria-hidden="true" /></Link>
+        </section>
       </main>
     </div>
   )

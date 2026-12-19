@@ -89,15 +89,17 @@ test('demo state survives a reload in the same tab and is independent per tab', 
   assert.equal((await createDemoSource({ storage: memory() }).myReports()).length, 0)
 })
 
-test('routing: Command Centre and its sign-in are unchanged; the companion demo is public and separate', () => {
+test('routing: Command Centre and its sign-in are unchanged; the companion is separate, practice is simulated', () => {
   const router = readFileSync(new URL('../src/app/router.tsx', import.meta.url), 'utf8')
   const route = (path) => router.split('\n').find((l) => l.includes(`path: '${path}'`)) ?? ''
   assert.match(router, /path: '\/',\s*element: <LandingPage \/>/, '/ still opens the existing ABHEDYA entry page')
   assert.match(router.slice(router.indexOf("path: '/ops'")), /^path: '\/ops',\s*element: <RequireRole role=\{\['helper', 'admin'\]\}><OpsLayout \/><\/RequireRole>/)
   assert.match(route('/companion'), /element: <CompanionSelect \/>/)
-  assert.match(route('/companion/victim'), /<CompanionDemo mode="victim" \/>/)
-  assert.match(route('/companion/responder'), /<CompanionDemo mode="responder" \/>/)
-  for (const p of ['/companion', '/companion/victim', '/companion/responder']) assert.doesNotMatch(route(p), /RequireRole/)
+  assert.match(route('/companion/victim'), /<CompanionPublicVictim \/>/, 'public reporting, no registration screen')
+  assert.match(route('/companion/responder'), /RequireRole role=\{\['helper', 'admin'\]\}><CompanionApp \/>/, 'responders must sign in')
+  assert.match(route('/companion/practice/victim'), /<CompanionDemo mode="victim" \/>/)
+  assert.match(route('/companion/practice/responder'), /<CompanionDemo mode="responder" \/>/)
+  for (const p of ['/companion', '/companion/victim', '/companion/practice/victim', '/companion/practice/responder']) assert.doesNotMatch(route(p), /RequireRole/)
   assert.match(route('/companion/live'), /RequireRole role=\{\['victim', 'helper', 'admin'\]\}><CompanionApp \/>/, 'the live companion still needs sign-in')
   for (const p of ['/admin/users', '/admin/agents']) assert.match(route(p), /RequireRole role="admin"/)
 
@@ -110,6 +112,13 @@ test('routing: Command Centre and its sign-in are unchanged; the companion demo 
   for (const f of opsFiles) assert.doesNotMatch(readFileSync(new URL(f, opsDir), 'utf8'), /features\/companion|\.\.\/companion/, `ops/${f} must not import the Companion`)
   for (const f of ['CompanionDemo.tsx', 'CompanionSelect.tsx']) {
     const src = readFileSync(new URL(f, dir), 'utf8')
-    assert.doesNotMatch(src, /from '\.\/api'|apiClient|lib\/supabase|useAuth/, `${f} uses no live API, Supabase client or account`)
+    assert.doesNotMatch(src, /from '\.\/api'|apiClient|lib\/supabase|useAuth|publicVictim/, `${f} uses no live API, Supabase client or account`)
   }
+  // The public reporter has its own client and storage key and never the service role.
+  const pub = readFileSync(new URL('publicVictim.ts', dir), 'utf8')
+  assert.match(pub, /publicReporterClient/)
+  assert.doesNotMatch(pub, /service_role|SERVICE_ROLE|from '\.\.\/\.\.\/lib\/supabase'.*\bsupabase\b,/)
+  const lib = readFileSync(new URL('../src/lib/supabase.ts', import.meta.url), 'utf8')
+  assert.match(lib, /storageKey: 'abhedya-public-reporter'/)
+  assert.doesNotMatch(lib, /SERVICE_ROLE/)
 })

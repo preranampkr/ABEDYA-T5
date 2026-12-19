@@ -4,7 +4,7 @@ import { useAuth } from '../../app/AuthContext'
 import { loadSnapshot, type LoadResult } from './data'
 import { buildIncidents, EMPTY_SNAPSHOT, isolateSnapshot, scopeOf, type DatasetMode, type IncidentView, type Scope, type Snapshot } from './model'
 
-const REFRESH_MS = 30_000
+const REFRESH_MS = 15_000
 
 interface OpsState {
   snapshot: Snapshot
@@ -80,10 +80,16 @@ export function OpsProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') void refresh()
     }, REFRESH_MS)
     const tick = window.setInterval(() => setNow(Date.now()), 5_000)
+    // Coming back to the tab refreshes at once, so a field update is never minutes late.
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
     return () => {
       window.clearTimeout(first)
       window.clearInterval(poll)
       window.clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
     }
   }, [refresh])
 

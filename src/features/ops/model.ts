@@ -265,12 +265,14 @@ export interface Snapshot {
   health: SystemHealth | null
   /** Field status and supplies reported by helpers (public.ops_field_activity). */
   field: FieldActivity | null
+  /** Reports sent from anonymous (unverified-identity) sessions (public.ops_unverified_report_ids). */
+  unverified: string[] | null
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null,
+  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null,
 }
 
 // ---------------------------------------------------------------------------
@@ -890,6 +892,13 @@ export function latestFieldStatus(field: FieldActivity | null, orderId: string |
 }
 
 /** True when the team's latest status for this order is Blocked. */
+/** Whether any report in the incident came from an anonymous session: the reporter's identity is unverified. */
+export function hasUnverifiedReporter(unverified: string[] | null, members: Array<{ report: { id: string } | null }>): boolean {
+  if (!unverified?.length) return false
+  const ids = new Set(unverified)
+  return members.some((m) => !!m.report && ids.has(m.report.id))
+}
+
 export function isTeamBlocked(field: FieldActivity | null, orderId: string | null | undefined): boolean {
   return latestFieldStatus(field, orderId)?.status === 'blocked'
 }

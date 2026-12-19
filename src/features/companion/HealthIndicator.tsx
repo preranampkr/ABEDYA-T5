@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { CircleAlert, CircleCheck, CircleHelp, FlaskConical, OctagonAlert } from 'lucide-react'
 import type { Health, ServiceStatus } from './api'
 import { useCompanionSource } from './source'
+import { CompanionError } from './errors'
 
 const POLL_MS = 15_000
 
 type State =
   | { kind: 'loading' }
+  | { kind: 'idle' }
   | { kind: 'error'; message: string }
   | { kind: 'ok'; mode: string; live: boolean; text: string; agents: Health['agents'] | null; checkedAt: string }
 
@@ -29,6 +31,8 @@ function useServiceHealth(audience: 'citizen' | 'responder') {
         setState({ kind: 'ok', mode: s.effectiveMode, live: s.automationLive, text: s.message, agents: null, checkedAt: s.checkedAt })
       }
     } catch (e) {
+      // A public reporter with no session yet has nothing to check against.
+      if (e instanceof CompanionError && e.code === 'no_session') return setState({ kind: 'idle' })
       setState({ kind: 'error', message: e instanceof Error ? e.message : 'Status unavailable' })
     }
   }, [audience, companion])
@@ -48,7 +52,7 @@ export default function HealthIndicator({ audience }: { audience: 'citizen' | 'r
     return (
       <div className="cmp-health is-demo" role="status">
         <FlaskConical size={18} aria-hidden="true" />
-        <div><strong>Demo · simulated data</strong><span>Nothing here is a real emergency. Reports and updates stay in this browser and never reach responders or ABHEDYA operations.</span></div>
+        <div><strong>Practice · simulated data</strong><span>Nothing here is a real emergency. Reports and updates stay in this browser and never reach responders or ABHEDYA operations. For a real emergency, use Report an emergency.</span></div>
       </div>
     )
   }
@@ -57,6 +61,7 @@ export default function HealthIndicator({ audience }: { audience: 'citizen' | 'r
 
 function LiveHealth({ audience }: { audience: 'citizen' | 'responder' }) {
   const state = useServiceHealth(audience)
+  if (state.kind === 'idle') return null
   if (state.kind === 'loading') return <p className="cmp-health is-loading" role="status"><CircleHelp size={16} aria-hidden="true" /> Checking automation status…</p>
   if (state.kind === 'error') {
     return (

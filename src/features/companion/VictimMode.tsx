@@ -34,7 +34,9 @@ const TALUKS = ['Udupi', 'Brahmavar', 'Kundapura', 'Karkala', 'Kaup', 'Byndoor',
 export default function VictimMode() {
   const companion = useCompanionSource()
   const demo = companion.kind === 'demo'
-  const { profile } = useAuth()
+  // A public reporter is never prefilled from whoever is signed in to the main app on this browser.
+  const { profile: signedIn } = useAuth()
+  const profile = companion.audience === 'public' ? null : signedIn
   const [urgency, setUrgency] = useState<Urgency>('high')
   const [category, setCategory] = useState<Category>('flooding')
   const [needs, setNeeds] = useState<Need[]>(['rescue'])
@@ -48,7 +50,7 @@ export default function VictimMode() {
   const [phone, setPhone] = useState(profile?.phone ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [submitted, setSubmitted] = useState<{ reportId: string; replayed: boolean } | null>(null)
+  const [submitted, setSubmitted] = useState<{ reportId: string; replayed: boolean; unverified: boolean } | null>(null)
   const [context, setContext] = useState<AreaContext | null>(null)
 
   const locate = () => {
@@ -79,7 +81,7 @@ export default function VictimMode() {
     setSubmitting(true)
     try {
       const result = await companion.submitReport(draft)
-      setSubmitted({ reportId: result.reportId, replayed: result.replayed })
+      setSubmitted({ reportId: result.reportId, replayed: result.replayed, unverified: result.identity === 'unverified' })
       setContext(await companion.context({ lat: coords?.lat, lng: coords?.lng, locality: draft.location.locality, district: draft.location.district }).catch(() => null))
     } catch (err) {
       setError(err instanceof CompanionError && err.code === 'idempotency_key_reused'
@@ -165,8 +167,8 @@ export default function VictimMode() {
           </fieldset>
 
           <div className="cmp-row">
-            <label className="cmp-field"><span>Your name{demo && <small> (optional in the demo)</small>}</span><input value={name} onChange={(e) => setName(e.target.value)} required={!demo} autoComplete="name" /></label>
-            <label className="cmp-field"><span>Phone to reach you{demo && <small> (optional in the demo)</small>}</span><input value={phone} onChange={(e) => setPhone(e.target.value)} required={!demo} type="tel" autoComplete="tel" /></label>
+            <label className="cmp-field"><span>Your name{demo && <small> (optional in the demo)</small>}</span><input value={name} onChange={(e) => setName(e.target.value)} required={!demo} maxLength={120} autoComplete="name" /></label>
+            <label className="cmp-field"><span>Phone to reach you{demo && <small> (optional in the demo)</small>}</span><input value={phone} onChange={(e) => setPhone(e.target.value)} required={!demo} maxLength={32} type="tel" autoComplete="tel" /></label>
           </div>
 
           <div className="cmp-photo" aria-disabled="true">
@@ -184,6 +186,7 @@ export default function VictimMode() {
         <section className="cmp-card cmp-sent" aria-live="polite">
           <h2><CircleCheck size={18} aria-hidden="true" /> Report {submitted.reportId} received</h2>
           <p>{submitted.replayed ? 'This report had already reached us; nothing was duplicated.' : 'District responders can see it now. Keep your phone nearby.'}</p>
+          {submitted.unverified && <p className="cmp-muted">You reported without an account, so your identity is marked unverified. Responders will call the number you gave to confirm.</p>}
           {context && <AreaContextCard context={context} />}
           <button type="button" className="cmp-btn cmp-btn-quiet" onClick={reset}>Send another report</button>
         </section>

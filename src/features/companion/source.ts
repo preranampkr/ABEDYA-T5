@@ -4,10 +4,12 @@ import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, MyRepor
 /**
  * Where the companion screens get their data. `live` is the authenticated API
  * (/api/companion); `demo` is an in-browser simulation that never makes a network
- * call. The screens are identical; only the source differs.
+ * call (practice only). The screens are identical; only the source differs.
  */
 export interface CompanionSource {
   kind: 'live' | 'demo'
+  /** 'public': an anonymous reporting session, never the main ABHEDYA sign-in. */
+  audience?: 'public'
   /** How often trackers and lists refresh. */
   pollMs: number
   serviceStatus(): Promise<ServiceStatus>
@@ -15,7 +17,10 @@ export interface CompanionSource {
   context(p: { lat?: number | null; lng?: number | null; locality: string; district: string }): Promise<AreaContext>
   myReports(): Promise<MyReport[]>
   assignments(mode: DatasetMode): Promise<Assignment[]>
-  submitReport(report: ReportDraft): Promise<{ reportId: string; status: string; requestHash: string; replayed: boolean }>
+  /** Dispatched incidents no responder holds yet. */
+  openIncidents(mode: DatasetMode): Promise<Assignment[]>
+  claim(reportId: string, datasetMode: DatasetMode): Promise<{ reportId: string; orderId: string; alreadyYours: boolean; replayed: boolean }>
+  submitReport(report: ReportDraft): Promise<{ reportId: string; status: string; requestHash: string; identity?: 'unverified' | 'account'; replayed: boolean }>
   fieldUpdate(u: {
     incidentId: string
     expectedOrderId: string

@@ -12,6 +12,7 @@ export const AgentsPage = lazy(() => import('../features/agents/AgentsPage'))
 export const CompanionApp = lazy(() => import('../features/companion/CompanionApp'))
 export const CompanionSelect = lazy(() => import('../features/companion/CompanionSelect'))
 export const CompanionDemo = lazy(() => import('../features/companion/CompanionDemo'))
+export const CompanionPublicVictim = lazy(() => import('../features/companion/CompanionPublicVictim'))
 
 // Integrated operations workspace (helpers and administrators).
 export const OpsLayout = lazy(() => import('../features/ops/OpsLayout'))

@@ -15,6 +15,7 @@ import {
   AuthPage,
   CompanionApp,
   CompanionDemo,
+  CompanionPublicVictim,
   CompanionSelect,
   DashboardPage,
   LandingPage,
@@ -51,14 +52,18 @@ export const router = createBrowserRouter([
   // Admins cannot open /helper/* routes, so the orchestrator's admin controls live here.
   { path: '/admin/agents', element: <RequireRole role="admin"><AgentsPage /></RequireRole> },
   // ABHEDYA Companion: a separate application from the Command Centre, with its own
-  // navigation. /companion, /companion/victim and /companion/responder are public
-  // demos on simulated data held in the browser (no sign-in, no network access to
-  // ABHEDYA records). /companion/live is the signed-in companion on the real API;
-  // its mode follows the account's role and the API enforces the same split.
+  // navigation, on the same backend records.
+  // - /companion/victim: public reporting without registration, through an anonymous
+  //   (unverified) session; the database limits and validates every report.
+  // - /companion/responder: signed-in responders and administrators only.
+  // - /companion/live: the signed-in companion for any account; mode follows the role.
+  // - /companion/practice/*: the simulated walkthrough, in the browser only.
   { path: '/companion', element: <CompanionSelect /> },
-  { path: '/companion/victim', element: <CompanionDemo mode="victim" /> },
-  { path: '/companion/responder', element: <CompanionDemo mode="responder" /> },
+  { path: '/companion/victim', element: <CompanionPublicVictim /> },
+  { path: '/companion/responder', element: <RequireRole role={['helper', 'admin']}><CompanionApp /></RequireRole> },
   { path: '/companion/live', element: <RequireRole role={['victim', 'helper', 'admin']}><CompanionApp /></RequireRole> },
+  { path: '/companion/practice/victim', element: <CompanionDemo mode="victim" /> },
+  { path: '/companion/practice/responder', element: <CompanionDemo mode="responder" /> },
   {
     // Integrated operations workspace. Helpers and administrators only; every page
     // reads through RLS and staff-only RPCs, and writes through authorised paths.

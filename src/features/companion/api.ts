@@ -1,4 +1,4 @@
-import { apiRequest, idempotencyKeyFor } from '../../lib/apiClient'
+import { idempotencyKeyFor } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
 import type { RaceResponse, RaceTransport } from './raceCheck'
 import { CompanionError } from './errors'
@@ -88,13 +88,24 @@ export interface Assignment {
 
 export { CompanionError }
 
-/** Raw fetch that keeps the status, code and headers (apiRequest throws them away). */
-async function send(path: string, init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string }): Promise<RaceResponse> {
+/** Supplies the access token of the session a request runs as; undefined when there is none. */
+export type TokenGetter = () => Promise<string | undefined>
+
+/** The main ABHEDYA sign-in (citizens with accounts, responders, administrators). */
+const mainToken: TokenGetter = async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined)
+
+/** Raw fetch that keeps the status, code and headers. */
+async function send(path: string, init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string }, getToken: TokenGetter = mainToken): Promise<RaceResponse> {
   const headers = new Headers(init.headers)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-  const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined
+  const token = await getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(path, { method: init.method, headers, body: init.body })
+  let res: Response
+  try {
+    res = await fetch(path, { method: init.method, headers, body: init.body })
+  } catch {
+    throw new CompanionError('No connection. Nothing was sent; check your network and try again.', 0, 'network_error', null)
+  }
   const text = await res.text()
   let body: Record<string, unknown> = {}
   try { body = text ? JSON.parse(text) : {} } catch { body = { error: text } }
@@ -106,45 +117,67 @@ async function send(path: string, init: { method: 'GET' | 'POST'; headers?: Reco
 }
 export const raceTransport: RaceTransport = (path, init) => send(path, init)
 
-async function mutate<T>(body: Record<string, unknown>, signature: string): Promise<T & { replayed: boolean }> {
-  const key = idempotencyKeyFor(signature)
-  const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) })
-  if (res.status >= 400) {
-    throw new CompanionError(String(res.body.error ?? `Request failed with HTTP ${res.status}`), res.status, (res.body.code as string) ?? null, res.body.details)
+const refusal = (res: RaceResponse) =>
+  new CompanionError(String(res.body.error ?? `Request failed with HTTP ${res.status}`), res.status, (res.body.code as string) ?? null, res.body.details)
+
+type FieldUpdateInput = { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }
+
+/**
+ * The companion API as one session. `keyFor` supplies Idempotency-Keys: an identical
+ * request keeps its key, so a double click or a retry replays the first result.
+ */
+export function createCompanionClient(getToken: TokenGetter, keyFor: (signature: string) => string = idempotencyKeyFor) {
+  const mutate = async <T,>(body: Record<string, unknown>, signature: string): Promise<T & { replayed: boolean }> => {
+    const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': keyFor(signature) }, body: JSON.stringify(body) }, getToken)
+    if (res.status >= 400) throw refusal(res)
+    return { ...(res.body as T), replayed: res.headers['idempotent-replayed'] === 'true' }
   }
-  return { ...(res.body as T), replayed: res.headers['idempotent-replayed'] === 'true' }
+  const view = async <T,>(name: string, params: Record<string, string | number | null | undefined> = {}): Promise<T> => {
+    const q = new URLSearchParams({ view: name })
+    for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+    const res = await send(`/api/companion?${q}`, { method: 'GET' }, getToken)
+    if (res.status >= 400) throw refusal(res)
+    return res.body as T
+  }
+  return {
+    serviceStatus: async () => (await view<{ status: ServiceStatus }>('status')).status,
+    health: async () => (await view<{ health: Health }>('health')).health,
+    context: async (p: { lat?: number | null; lng?: number | null; locality: string; district: string }) =>
+      (await view<{ context: AreaContext }>('context', { lat: p.lat, lng: p.lng, locality: p.locality, district: p.district })).context,
+    myReports: async () => (await view<{ reports: MyReport[] }>('my-reports')).reports,
+    assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
+    openIncidents: async (mode: DatasetMode) => (await view<{ incidents: Assignment[] }>('open-incidents', { mode })).incidents,
+    raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
+    submitReport: (report: ReportDraft) =>
+      mutate<{ reportId: string; status: string; requestHash: string; identity?: 'unverified' | 'account' }>({ action: 'report', report }, JSON.stringify(['report', report])),
+    claim: (reportId: string, datasetMode: DatasetMode) =>
+      mutate<{ reportId: string; orderId: string; alreadyYours: boolean }>({ action: 'claim', reportId, datasetMode }, JSON.stringify(['claim', reportId, datasetMode])),
+    fieldUpdate: (u: FieldUpdateInput) =>
+      mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
+        { action: 'field_update', ...u }, JSON.stringify(['field', u])),
+  }
 }
+export type CompanionClient = ReturnType<typeof createCompanionClient>
 
-const view = <T>(name: string, params: Record<string, string | number | null | undefined> = {}) => {
-  const q = new URLSearchParams({ view: name })
-  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
-  return apiRequest<T>(`/api/companion?${q}`)
-}
+/** The companion API as the main signed-in session. */
+export const companion = createCompanionClient(mainToken)
 
-export const companion = {
-  serviceStatus: async () => (await view<{ status: ServiceStatus }>('status')).status,
-  health: async () => (await view<{ health: Health }>('health')).health,
-  context: async (p: { lat?: number | null; lng?: number | null; locality: string; district: string }) =>
-    (await view<{ context: AreaContext }>('context', { lat: p.lat, lng: p.lng, locality: p.locality, district: p.district })).context,
-  myReports: async () => (await view<{ reports: MyReport[] }>('my-reports')).reports,
-  assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
-  raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
-  submitReport: (report: ReportDraft) =>
-    mutate<{ reportId: string; status: string; requestHash: string }>({ action: 'report', report }, JSON.stringify(['report', report])),
-  fieldUpdate: (u: { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }) =>
-    mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
-      { action: 'field_update', ...u }, JSON.stringify(['field', u])),
+/** A companion client as a data source for the companion screens. */
+export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionSource {
+  return {
+    kind: 'live',
+    pollMs,
+    serviceStatus: client.serviceStatus,
+    health: client.health,
+    context: client.context,
+    myReports: client.myReports,
+    assignments: client.assignments,
+    openIncidents: client.openIncidents,
+    submitReport: client.submitReport,
+    claim: client.claim,
+    fieldUpdate: client.fieldUpdate,
+  }
 }
 
 /** The authenticated API as a companion data source. */
-export const liveSource: CompanionSource = {
-  kind: 'live',
-  pollMs: 20_000,
-  serviceStatus: companion.serviceStatus,
-  health: companion.health,
-  context: companion.context,
-  myReports: companion.myReports,
-  assignments: companion.assignments,
-  submitReport: companion.submitReport,
-  fieldUpdate: companion.fieldUpdate,
-}
+export const liveSource: CompanionSource = sourceFrom(companion)
