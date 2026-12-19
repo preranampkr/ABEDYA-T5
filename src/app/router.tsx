@@ -13,6 +13,7 @@ import {
   TatparOps,
   AgentsPage,
   AuthPage,
+  CompanionApp,
   DashboardPage,
   LandingPage,
   ModulePage,
@@ -47,6 +48,9 @@ export const router = createBrowserRouter([
   { path: '/admin/users', element: <RequireRole role="admin"><AdminUsersPage /></RequireRole> },
   // Admins cannot open /helper/* routes, so the orchestrator's admin controls live here.
   { path: '/admin/agents', element: <RequireRole role="admin"><AgentsPage /></RequireRole> },
+  // Companion app: Victim mode for citizens, Helper mode for responders. The mode
+  // follows the account's role; the API enforces the same split.
+  { path: '/companion', element: <RequireRole role={['victim', 'helper', 'admin']}><CompanionApp /></RequireRole> },
   {
     // Integrated operations workspace. Helpers and administrators only; every page
     // reads through RLS and staff-only RPCs, and writes through authorised paths.

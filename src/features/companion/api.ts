@@ -1,0 +1,145 @@
+import { apiRequest, idempotencyKeyFor } from '../../lib/apiClient'
+import { supabase } from '../../lib/supabase'
+import type { RaceResponse, RaceTransport } from './raceCheck'
+
+// Typed client for /api/companion. Every write sends an Idempotency-Key header; an
+// identical request keeps its key until it succeeds, so retries replay.
+
+export type Urgency = 'low' | 'medium' | 'high' | 'critical'
+export type Category = 'flooding' | 'waterlogging' | 'blocked_road' | 'damaged_infrastructure' | 'medical_assistance' | 'shelter_required' | 'food_water' | 'other'
+export type Need = 'rescue' | 'medical' | 'evacuation' | 'shelter' | 'food_water' | 'transport' | 'other'
+export type FieldStatus = 'en_route' | 'on_scene' | 'rescued' | 'blocked'
+export type DatasetMode = 'live_demo' | 'replay' | 'qa'
+
+export const SUPPLY_ITEMS = ['life_jackets', 'drinking_water_litres', 'food_packets', 'first_aid_kits', 'fuel_litres', 'stretchers'] as const
+export type SupplyItem = (typeof SUPPLY_ITEMS)[number]
+
+export interface ReportDraft {
+  reportType: 'sos' | 'incident' | 'assistance'
+  category: Category
+  urgency: Urgency
+  location: { label: string; locality: string; taluk: string; district: string; latitude?: number; longitude?: number; source: 'manual' | 'device' }
+  assistanceNeeds: Need[]
+  summary: string
+  details: string
+  reportedImpacts?: { peopleAffected?: number; peopleTrapped?: number }
+  reporter: { name: string; phone: string; contactPreference: 'phone' | 'sms' | 'voice' | 'none' }
+}
+
+export interface ServiceStatus { checkedAt: string; effectiveMode: string; automationLive: boolean; message: string }
+export interface Health {
+  checkedAt: string
+  configuredCap: string | null
+  effectiveMode: 'automatic' | 'supervised' | 'shadow' | 'degraded' | 'manual'
+  automationLive: boolean
+  reason: string | null
+  ttl: { healthySeconds: number; deadSeconds: number }
+  agents: Array<{ agent: string; enabled: boolean; lastHeartbeatAt: string | null; ageSeconds: number | null; state: 'healthy' | 'stale' | 'dead' | 'never' | 'disabled' }>
+}
+export interface AreaContext {
+  computedAt: string
+  basis: 'distance' | 'locality'
+  radiusKm: number
+  windowHours: number
+  sameAreaReports: number
+  weather: null | { source: string; observedAt: string; ageMinutes: number; rainfallMm: number | null; rainfall24hMm: number | null; windKmh: number | null; riverLevelM: number | null; riverDangerLevelM: number | null }
+  risk: null | { level: 'low' | 'moderate' | 'high' | 'severe'; score: number; assessedAt: string }
+}
+export interface MyReport {
+  id: string
+  summary: string
+  urgency: Urgency
+  category: Category
+  status: string
+  verification: string
+  createdAt: string
+  updatedAt: string
+  locality: string
+  district: string
+  incidentId: string | null
+  reportsInIncident: number
+  history: Array<{ status: string; at: string }>
+  response: null | { stage: string; agency: string; updatedAt: string; field: null | { status: string; at: string; rescuedCount: number | null } }
+}
+export interface Assignment {
+  reportId: string
+  assignedReportId: string
+  incidentId: string | null
+  summary: string
+  urgency: Urgency
+  category: Category
+  status: string
+  verification: string
+  locality: string
+  taluk: string
+  district: string
+  latitude: number | null
+  longitude: number | null
+  peopleTrapped: number | null
+  peopleAffected: number | null
+  simulated: boolean
+  order: null | { id: string; status: string; priority: string; missionBrief: string; dispatchedAt: string; updatedAt: string }
+  unit: null | { id: string; name: string; agency: string; status: string; personnel: number }
+  supplies: null | { items: Partial<Record<SupplyItem, number>>; version: number; updatedAt: string | null }
+  field: null | { status: string; note: string | null; at: string; by: string; rescuedCount: number | null }
+}
+
+export class CompanionError extends Error {
+  readonly status: number
+  readonly code: string | null
+  readonly details: unknown
+  constructor(message: string, status: number, code: string | null, details: unknown) {
+    super(message)
+    this.status = status
+    this.code = code
+    this.details = details
+  }
+}
+
+/** Raw fetch that keeps the status, code and headers (apiRequest throws them away). */
+async function send(path: string, init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: string }): Promise<RaceResponse> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const token = supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const res = await fetch(path, { method: init.method, headers, body: init.body })
+  const text = await res.text()
+  let body: Record<string, unknown> = {}
+  try { body = text ? JSON.parse(text) : {} } catch { body = { error: text } }
+  return {
+    status: res.status,
+    body,
+    headers: { 'idempotent-replayed': res.headers.get('Idempotent-Replayed') ?? undefined, 'idempotency-payload-hash': res.headers.get('Idempotency-Payload-Hash') ?? undefined },
+  }
+}
+export const raceTransport: RaceTransport = (path, init) => send(path, init)
+
+async function mutate<T>(body: Record<string, unknown>, signature: string): Promise<T & { replayed: boolean }> {
+  const key = idempotencyKeyFor(signature)
+  const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) })
+  if (res.status >= 400) {
+    throw new CompanionError(String(res.body.error ?? `Request failed with HTTP ${res.status}`), res.status, (res.body.code as string) ?? null, res.body.details)
+  }
+  return { ...(res.body as T), replayed: res.headers['idempotent-replayed'] === 'true' }
+}
+
+const view = <T>(name: string, params: Record<string, string | number | null | undefined> = {}) => {
+  const q = new URLSearchParams({ view: name })
+  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+  return apiRequest<T>(`/api/companion?${q}`)
+}
+
+export const companion = {
+  serviceStatus: async () => (await view<{ status: ServiceStatus }>('status')).status,
+  health: async () => (await view<{ health: Health }>('health')).health,
+  context: async (p: { lat?: number | null; lng?: number | null; locality: string; district: string }) =>
+    (await view<{ context: AreaContext }>('context', { lat: p.lat, lng: p.lng, locality: p.locality, district: p.district })).context,
+  myReports: async () => (await view<{ reports: MyReport[] }>('my-reports')).reports,
+  assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
+  raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
+  submitReport: (report: ReportDraft) =>
+    mutate<{ reportId: string; status: string; requestHash: string }>({ action: 'report', report }, JSON.stringify(['report', report])),
+  fieldUpdate: (u: { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }) =>
+    mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
+      { action: 'field_update', ...u }, JSON.stringify(['field', u])),
+}

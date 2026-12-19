@@ -8,6 +8,7 @@ export const NotFoundPage = lazy(() => import('../pages/NotFoundPage'))
 export const RoleSelectionPage = lazy(() => import('../pages/RoleSelectionPage'))
 export const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage'))
 export const AgentsPage = lazy(() => import('../features/agents/AgentsPage'))
+export const CompanionApp = lazy(() => import('../features/companion/CompanionApp'))
 
 // Integrated operations workspace (helpers and administrators).
 export const OpsLayout = lazy(() => import('../features/ops/OpsLayout'))

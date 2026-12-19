@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Ban, CheckCheck, ClipboardList, FlaskConical, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
+} from 'lucide-react'
+import { companion, CompanionError, SUPPLY_ITEMS, type Assignment, type DatasetMode, type FieldStatus, type SupplyItem } from './api'
+
+const SUPPLY_LABEL: Record<SupplyItem, string> = {
+  life_jackets: 'Life jackets', drinking_water_litres: 'Drinking water (L)', food_packets: 'Food packets',
+  first_aid_kits: 'First-aid kits', fuel_litres: 'Fuel (L)', stretchers: 'Stretchers',
+}
+const FIELD_LABEL: Record<string, string> = { en_route: 'En route', on_scene: 'On scene', rescued: 'Rescued', blocked: 'Blocked', supplies: 'Supplies updated' }
+const STAGE_LABEL: Record<string, string> = {
+  pending_dispatch: 'Awaiting dispatch', dispatched: 'Dispatched', en_route: 'En route', on_scene: 'On scene',
+  operation_underway: 'Operation underway', resolved: 'Resolved', cancelled: 'Cancelled',
+}
+
+/** Explains a refusal in field terms; the server's code decides, never the client. */
+function explain(e: unknown): string {
+  if (!(e instanceof CompanionError)) return e instanceof Error ? e.message : 'The update failed. Try again; it will not be applied twice.'
+  switch (e.code) {
+    case 'stale_order': return 'This dispatch was changed by someone else (reassigned or closed). The list has been refreshed; check before updating again.'
+    case 'stale_supplies': return 'Someone updated these supplies first. The current counts are now shown; re-enter your change.'
+    case 'no_active_dispatch': return 'This incident has no active dispatch any more.'
+    case 'not_assigned': return 'You are not assigned to this incident.'
+    case 'dataset_mismatch': return 'This record belongs to a different dataset (test or simulation) than this screen.'
+    case 'idempotency_key_reused': return 'This update changed while it was being sent. Check it and send again.'
+    default: return e.message
+  }
+}
+
+export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
+  const [mode, setMode] = useState<DatasetMode>('live_demo')
+  const [items, setItems] = useState<Assignment[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async () => {
+    try { setItems(await companion.assignments(mode)); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load assignments') }
+  }, [mode])
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0)
+    const id = window.setInterval(() => void load(), 15_000)
+    return () => { window.clearTimeout(first); window.clearInterval(id) }
+  }, [load])
+
+  return (
+    <div className="cmp-stack">
+      <div className="cmp-toolbar">
+        <h2><ClipboardList size={18} aria-hidden="true" /> {isAdmin ? 'Active dispatches' : 'Your assigned incidents'}</h2>
+        {isAdmin && (
+          <label className="cmp-mode">
+            <span>Dataset</span>
+            <select value={mode} onChange={(e) => { setItems(null); setMode(e.target.value as DatasetMode) }}>
+              <option value="live_demo">Live</option>
+              <option value="replay">Simulation</option>
+              <option value="qa">QA (includes test fixtures)</option>
+            </select>
+          </label>
+        )}
+        <button type="button" className="cmp-btn cmp-btn-quiet" onClick={() => void load()}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
+      </div>
+      {mode !== 'live_demo' && <p className="cmp-sim-banner"><FlaskConical size={16} aria-hidden="true" /> Showing {mode === 'replay' ? 'simulation' : 'QA'} records. Nothing here is a real emergency.</p>}
+      {error && <p className="cmp-error" role="alert">{error}</p>}
+      {items === null && !error && <p className="cmp-muted" role="status">Loading…</p>}
+      {items?.length === 0 && <p className="cmp-card cmp-muted">{isAdmin ? 'No active dispatches in this dataset.' : 'Nothing is assigned to you right now. New assignments appear here automatically.'}</p>}
+      {items?.map((a) => <AssignmentCard key={a.reportId} a={a} mode={mode} onChanged={load} />)}
+    </div>
+  )
+}
+
+function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMode; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [note, setNote] = useState('')
+  const [rescued, setRescued] = useState('')
+  const closed = !a.order || ['resolved', 'cancelled'].includes(a.order.status)
+
+  const send = async (status: FieldStatus) => {
+    if (!a.order) return
+    if (status === 'blocked' && note.trim().length < 3) { setMessage({ kind: 'error', text: 'Say what is blocking the team (at least a few words).' }); return }
+    if (status === 'rescued' && rescued === '') { setMessage({ kind: 'error', text: 'Enter how many people were rescued (0 if none).' }); return }
+    setBusy(true); setMessage(null)
+    try {
+      const r = await companion.fieldUpdate({
+        incidentId: a.reportId, expectedOrderId: a.order.id, status, datasetMode: mode,
+        ...(note.trim() ? { note: note.trim() } : {}),
+        ...(status === 'rescued' ? { rescuedCount: Number(rescued) } : {}),
+      })
+      setMessage({ kind: 'ok', text: `${FIELD_LABEL[status]} recorded${r.replayed ? ' (already received; not applied twice)' : ''}. Dispatch is now ${STAGE_LABEL[r.order.status] ?? r.order.status}; unit ${r.unitStatus}.` })
+      setNote(''); setRescued('')
+    } catch (e) {
+      setMessage({ kind: 'error', text: explain(e) })
+    } finally {
+      setBusy(false)
+      await onChanged()
+    }
+  }
+
+  return (
+    <article className={`cmp-card cmp-assignment ${a.simulated ? 'is-sim' : ''}`}>
+      <header>
+        <p className="cmp-tags">
+          <span className={`cmp-tag is-${a.urgency}`}>{a.urgency}</span>
+          {a.simulated && <span className="cmp-tag is-sim"><FlaskConical size={12} aria-hidden="true" /> Simulated</span>}
+          <span className="cmp-muted">{a.reportId}{a.incidentId && a.incidentId !== a.reportId ? ` · incident ${a.incidentId}` : ''}</span>
+        </p>
+        <h3>{a.summary}</h3>
+        <p className="cmp-muted"><MapPin size={14} aria-hidden="true" /> {a.locality}, {a.taluk}
+          {a.peopleTrapped ? <> · <Users size={14} aria-hidden="true" /> {a.peopleTrapped} trapped</> : null}
+          {a.latitude !== null && a.longitude !== null && (
+            <> · <a href={`https://www.openstreetmap.org/?mlat=${a.latitude}&mlon=${a.longitude}#map=16/${a.latitude}/${a.longitude}`} target="_blank" rel="noreferrer">Open map</a></>
+          )}
+        </p>
+      </header>
+
+      {a.order ? (
+        <dl className="cmp-facts">
+          <div><dt>Dispatch</dt><dd>{a.order.id} · {STAGE_LABEL[a.order.status] ?? a.order.status}</dd></div>
+          {a.unit && <div><dt>Unit</dt><dd>{a.unit.name} ({a.unit.agency}) · {a.unit.status}</dd></div>}
+          {a.field && <div><dt>Last field report</dt><dd className={a.field.status === 'blocked' ? 'cmp-warn' : ''}>{FIELD_LABEL[a.field.status] ?? a.field.status}{a.field.note ? `: ${a.field.note}` : ''} · {a.field.by}, {new Date(a.field.at).toLocaleTimeString()}</dd></div>}
+          {a.order.missionBrief && <div><dt>Brief</dt><dd>{a.order.missionBrief}</dd></div>}
+        </dl>
+      ) : <p className="cmp-muted">Assigned to you, but no unit has been dispatched yet. Field updates open once a dispatch is approved.</p>}
+
+      {!closed && (
+        <div className="cmp-actions">
+          <label className="cmp-field"><span>Note <small>(required for Blocked)</small></span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="e.g. Bridge at Kota under water, taking the coastal road" />
+          </label>
+          <div className="cmp-status-buttons">
+            <button type="button" className="cmp-btn" disabled={busy} onClick={() => void send('en_route')}><Truck size={16} aria-hidden="true" /> En route</button>
+            <button type="button" className="cmp-btn" disabled={busy} onClick={() => void send('on_scene')}><Navigation size={16} aria-hidden="true" /> On scene</button>
+            <button type="button" className="cmp-btn cmp-btn-warn" disabled={busy} onClick={() => void send('blocked')}><Ban size={16} aria-hidden="true" /> Blocked</button>
+          </div>
+          <div className="cmp-rescue">
+            <label className="cmp-field cmp-field-short"><span>People rescued</span>
+              <input type="number" min={0} max={1000} inputMode="numeric" value={rescued} onChange={(e) => setRescued(e.target.value)} />
+            </label>
+            <button type="button" className="cmp-btn cmp-btn-primary" disabled={busy} onClick={() => void send('rescued')}><LifeBuoy size={16} aria-hidden="true" /> Rescued: close dispatch</button>
+          </div>
+        </div>
+      )}
+      {message && <p className={message.kind === 'ok' ? 'cmp-ok' : 'cmp-error'} role={message.kind === 'ok' ? 'status' : 'alert'}>{message.kind === 'ok' && <CheckCheck size={14} aria-hidden="true" />} {message.text}</p>}
+
+      {a.order && a.unit && !closed && <SuppliesEditor a={a} mode={mode} onChanged={onChanged} />}
+    </article>
+  )
+}
+
+function SuppliesEditor({ a, mode, onChanged }: { a: Assignment; mode: DatasetMode; onChanged: () => Promise<void> }) {
+  const version = a.supplies?.version ?? 0
+  const current = a.supplies?.items ?? {}
+  const [draft, setDraft] = useState<Partial<Record<SupplyItem, string>>>({})
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const changed = Object.entries(draft).filter(([k, v]) => v !== '' && v !== undefined && Number(v) !== current[k as SupplyItem])
+
+  const save = async () => {
+    if (!a.order || changed.length === 0) return
+    setBusy(true); setMessage(null)
+    try {
+      const r = await companion.fieldUpdate({
+        incidentId: a.reportId, expectedOrderId: a.order.id, status: null, datasetMode: mode,
+        supplies: Object.fromEntries(changed.map(([k, v]) => [k, Number(v)])), expectedSuppliesVersion: version,
+      })
+      setMessage({ kind: 'ok', text: `Supplies saved (version ${r.supplies?.version ?? '?'})${r.replayed ? ', already received' : ''}.` })
+      setDraft({})
+    } catch (e) {
+      setMessage({ kind: 'error', text: explain(e) })
+      if (e instanceof CompanionError && e.code === 'stale_supplies') setDraft({})
+    } finally {
+      setBusy(false)
+      await onChanged()
+    }
+  }
+
+  return (
+    <details className="cmp-supplies">
+      <summary><Package size={16} aria-hidden="true" /> Remaining supplies on {a.unit?.name} <span className="cmp-muted">v{version}{a.supplies?.updatedAt ? `, updated ${new Date(a.supplies.updatedAt).toLocaleTimeString()}` : ', never reported'}</span></summary>
+      <div className="cmp-supply-grid">
+        {SUPPLY_ITEMS.map((item) => (
+          <label key={item} className="cmp-field">
+            <span>{SUPPLY_LABEL[item]} <small>now {current[item] ?? 'not reported'}</small></span>
+            <input type="number" min={0} max={100000} inputMode="numeric" value={draft[item] ?? ''} placeholder={current[item] !== undefined ? String(current[item]) : '—'}
+              onChange={(e) => setDraft({ ...draft, [item]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      <button type="button" className="cmp-btn" disabled={busy || changed.length === 0} onClick={() => void save()}><Save size={16} aria-hidden="true" /> Save {changed.length || ''} change{changed.length === 1 ? '' : 's'}</button>
+      {message && <p className={message.kind === 'ok' ? 'cmp-ok' : 'cmp-error'} role={message.kind === 'ok' ? 'status' : 'alert'}>{message.text}</p>}
+    </details>
+  )
+}

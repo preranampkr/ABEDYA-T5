@@ -48,3 +48,35 @@ export async function apiRequest<TResponse>(
   return parsed as TResponse
 }
 
+
+// ---------------------------------------------------------------------------
+// Idempotent mutations
+// ---------------------------------------------------------------------------
+
+const pendingKeys = new Map<string, string>()
+
+/**
+ * The Idempotency-Key for a request. An identical request (same signature) keeps its
+ * key until it succeeds, so a double click or a retry after a dropped connection
+ * replays the first result instead of acting twice. A changed request gets a new key.
+ */
+export function idempotencyKeyFor(signature: string): string {
+  let key = pendingKeys.get(signature)
+  if (!key) {
+    key = `abh-${crypto.randomUUID()}`
+    pendingKeys.set(signature, key)
+  }
+  return key
+}
+
+/** POSTs a mutation with its Idempotency-Key header; the key is released once the request succeeds. */
+export async function idempotentPost<TResponse>(path: string, body: Record<string, unknown>, signature = JSON.stringify([path, body])): Promise<TResponse> {
+  const key = idempotencyKeyFor(signature)
+  const result = await apiRequest<TResponse>(path, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: JSON.stringify(body),
+  })
+  pendingKeys.delete(signature)
+  return result
+}

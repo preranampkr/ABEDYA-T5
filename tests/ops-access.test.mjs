@@ -123,6 +123,7 @@ test('every RPC the workspace calls refuses citizens', async () => {
     admin_review_helper_request: { p_request_id: '00000000-0000-0000-0000-000000000000', p_decision: 'approved', p_review_note: null },
     ops_situation_summary: { p_mode: 'live_demo', p_replay_run_id: null },
     ops_system_health: {},
+    ops_field_activity: { p_limit: 300 },
   }
   assert.deepEqual(rpcs, Object.keys(dummy).sort(), 'the test covers exactly the RPCs the workspace calls')
   for (const [name, args] of Object.entries(dummy)) {

@@ -56,6 +56,7 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['runs', db.from('simulation_runs').select('*').order('started_at', { ascending: false }).limit(20)],
     ['situation', db.rpc('ops_situation_summary', { p_mode: mode, p_replay_run_id: null })],
     ['health', db.rpc('ops_system_health')],
+    ['field', db.rpc('ops_field_activity', { p_limit: 300 })],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>
@@ -69,7 +70,7 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
       snapshot[key] = null
       errors[key] = outcome.value.error.message
     } else {
-      snapshot[key] = outcome.value.data ?? (key === 'controls' || key === 'situation' || key === 'health' ? null : [])
+      snapshot[key] = outcome.value.data ?? (key === 'controls' || key === 'situation' || key === 'health' || key === 'field' ? null : [])
     }
   })
   if (Array.isArray(snapshot.analyses)) snapshot.analyses = latestAssessments(snapshot.analyses as AssessedEvent[])
@@ -109,10 +110,13 @@ const requireReason = (reason: string, what = 'a reason') => {
 /** Sent with every approval and dispatch: a retry with the same key replays the first response. */
 export interface MutationGuard { idempotencyKey: string; datasetMode: DatasetMode }
 
+const guardedPost = (path: string, body: Record<string, unknown>, guard: MutationGuard) =>
+  apiRequest(path, { method: 'POST', headers: { 'Idempotency-Key': guard.idempotencyKey }, body: JSON.stringify({ ...body, datasetMode: guard.datasetMode }) })
+
 export const ops = {
   // Agent decisions and controls (the executor re-checks roles, guards and state).
   decideAction: (actionId: string, decision: 'approve' | 'reject', reason: string, guard: MutationGuard) =>
-    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'decide', actionId, decision, reason: requireReason(reason), ...guard }) }),
+    guardedPost('/api/agents', { operation: 'decide', actionId, decision, reason: requireReason(reason) }, guard),
   cancelAction: (actionId: string, reason: string) =>
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'cancel', actionId, reason: requireReason(reason) }) }),
   setPolicy: (actionType: string, modeReal: string, modeSimulated: string, reason: string) =>
@@ -124,7 +128,7 @@ export const ops = {
 
   // RAKSHA (dispatch functions lock, validate and audit server-side).
   dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string, guard: MutationGuard) =>
-    apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief'), ...guard }) }),
+    guardedPost('/api/sena', { action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief') }, guard),
   reassign: (reportId: string, expectedOrderId: string, newUnitId: string, reason: string) =>
     apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'reassign', incidentId: reportId, expectedOrderId, newUnitId, reason: requireReason(reason) }) }),
 

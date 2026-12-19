@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, BadgeCheck, CircleHelp, Clock3, GitMerge, History, MapPin, MessageSquareDashed, Route, TriangleAlert, Users, X } from 'lucide-react'
+import { ArrowRight, Ban, BadgeCheck, CircleHelp, Clock3, GitMerge, History, MapPin, MessageSquareDashed, Package, Radio, Route, TriangleAlert, Users, X } from 'lucide-react'
 import AgentGlyph from '../AgentGlyph'
 import SituationMap from '../SituationMap'
 import { actionPhrase, SEVERITY_COLOUR } from '../identity'
 import {
-  AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, inScope, isPendingDecision,
-  summariseAgents, unitPosition, type ActionRow, type IncidentView, type UnitRow,
+  AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, FIELD_STATUS_LABEL, fieldReportsFor, inScope,
+  isPendingDecision, isTeamBlocked, latestFieldStatus, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
 } from '../model'
 import { useOps } from '../OpsContext'
 import { Age, DecisionCard, PriorityTag, RangeBadge, SimTag } from '../ui'
@@ -141,6 +141,8 @@ function QueueItem({ incident: i, units, now, selected, onSelect }: { incident: 
   const review = i.candidates.some((c) => c.decision === 'pending')
   const order = i.activeOrder
   const unit = order ? units.find((u) => u.id === order.unit_id) : undefined
+  const { snapshot } = useOps()
+  const blocked = order ? isTeamBlocked(snapshot.field, order.id) : false
   return (
     <button type="button" className={`cc-item ${selected ? 'is-selected' : ''} ${decision ? 'is-held' : ''}`} onClick={onSelect} aria-pressed={selected}>
       <span className="cc-item-head">
@@ -157,6 +159,7 @@ function QueueItem({ incident: i, units, now, selected, onSelect }: { incident: 
         {order
           ? <span className="cc-badge is-ok"><Route size={12} aria-hidden="true" />{order.unit_name} {stage(order.status)} · {etaText(order, unit, i)}</span>
           : <span className="cc-badge is-bad"><Users size={12} aria-hidden="true" />No team</span>}
+        {blocked && <span className="cc-badge is-bad"><Ban size={12} aria-hidden="true" />Team blocked</span>}
         {decision && sla && (
           <span className={`cc-badge is-held is-${sla.state}`}><Clock3 size={12} aria-hidden="true" />{actionPhrase(decision.action_type)}: waiting {sla.minutes < 60 ? `${sla.minutes} min` : `${Math.floor(sla.minutes / 60)} h`}</span>
         )}
@@ -203,6 +206,9 @@ function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; 
   const order = incident.activeOrder
   const unit = order ? units.find((u) => u.id === order.unit_id) : undefined
   const lastLog = order?.field_logs?.length ? order.field_logs[order.field_logs.length - 1] : null
+  const fieldLatest = latestFieldStatus(snapshot.field, order?.id)
+  const fieldHistory = fieldReportsFor(snapshot.field, order?.id).slice(0, 4)
+  const supplies = suppliesFor(snapshot.field, order?.unit_id)
   const timeline = buildTimeline(incident, snapshot.events ?? []).slice(-14).reverse()
   const chains = correlationChains(incident.actions)
   return (
@@ -229,6 +235,32 @@ function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; 
           <p className="cc-response is-uncovered"><Users size={15} aria-hidden="true" /><span><strong>No team assigned.</strong> {report?.verificationStatus === 'verified' ? 'Verified and ready for dispatch.' : 'Verify the report before dispatching.'}</span></p>
         )}
       </section>
+
+      {order && (fieldHistory.length > 0 || supplies) && (
+        <section className="cc-drawer-section">
+          <h3>From the field <span className="cc-honest">reported by the team</span></h3>
+          {fieldLatest?.status === 'blocked' && (
+            <p className="cc-response is-uncovered"><Ban size={15} aria-hidden="true" /><span><strong>Team blocked.</strong> {fieldLatest.note} · {fieldLatest.actor_label}, <Age at={fieldLatest.created_at} /></span></p>
+          )}
+          {fieldHistory.length > 0 && (
+            <ul className="cc-field">
+              {fieldHistory.map((f) => (
+                <li key={f.id} className={f.status === 'blocked' ? 'is-bad' : ''}>
+                  <Radio size={12} aria-hidden="true" /><strong>{FIELD_STATUS_LABEL[f.status]}</strong>
+                  {f.rescued_count !== null && <> · {plural(f.rescued_count, 'person', 'people')} rescued</>}
+                  {f.note && <> · {f.note}</>}
+                  <small>{f.actor_label} · <Age at={f.created_at} /></small>
+                </li>
+              ))}
+            </ul>
+          )}
+          {supplies && (
+            <p className="cc-supplies"><Package size={13} aria-hidden="true" /><span><strong>Remaining on {order.unit_name}:</strong>{' '}
+              {Object.entries(supplies.items).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ') || 'nothing reported'}
+              <small> (v{supplies.version}, <Age at={supplies.updatedAt} />)</small></span></p>
+          )}
+        </section>
+      )}
 
       {incident.pendingDecisions.length > 0 && (
         <section className="cc-drawer-section">

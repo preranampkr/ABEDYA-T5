@@ -10,6 +10,7 @@ import {
   type ActiveUserRole,
   type AuthenticatedContext,
 } from '../_lib/server.ts'
+import { markReplay, readIdempotencyKey } from '../_lib/idempotency.ts'
 
 type Authenticator = (
   req: IncomingMessage,
@@ -34,6 +35,8 @@ const STATUS_BY_CODE: Record<string, number> = {
   action_not_pending: 409,
   idempotency_key_reused: 409,
   dataset_mismatch: 409,
+  idempotency_key_required: 400,
+  invalid_idempotency_key: 400,
 }
 
 async function callRpc(db: SupabaseClient, fn: string, args: Record<string, unknown>, res: ServerResponse) {
@@ -44,9 +47,14 @@ async function callRpc(db: SupabaseClient, fn: string, args: Record<string, unkn
   }
   const outcome = (data ?? {}) as RpcOutcome
   if (outcome.ok === false) {
-    sendJson(res, STATUS_BY_CODE[outcome.code ?? ''] ?? 422, { error: outcome.message ?? outcome.code, code: outcome.code })
+    if (typeof outcome.replayed === 'boolean') markReplay(res, outcome.replayed)
+    sendJson(res, STATUS_BY_CODE[outcome.code ?? ''] ?? 422, {
+      error: outcome.message ?? outcome.code, code: outcome.code,
+      ...(typeof outcome.replayed === 'boolean' ? { replayed: outcome.replayed } : {}),
+    })
     return
   }
+  if (typeof outcome.replayed === 'boolean') markReplay(res, outcome.replayed, outcome.requestHash)
   sendJson(res, 200, outcome)
 }
 
@@ -101,24 +109,24 @@ async function handlePost(ctx: AuthenticatedContext, req: IncomingMessage, res: 
   const reason = typeof body.reason === 'string' ? body.reason : ''
 
   switch (body.operation) {
-    case 'decide':
-      // With an idempotency key, a retried request returns the first response instead of
-      // running again, and the dataset mode stops live screens acting on test or replay data.
-      if (typeof body.idempotencyKey === 'string') {
-        return callRpc(ctx.db, 'ops_decide_action', {
-          p_idempotency_key: body.idempotencyKey,
-          p_action_id: body.actionId,
-          p_decision: body.decision,
-          p_reason: reason,
-          p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
-        }, res)
+    case 'decide': {
+      // An Idempotency-Key is required: a retry with the same key and payload returns the
+      // first response; the same key with a different payload is refused (409). The dataset
+      // mode stops a live screen acting on test or replay data.
+      const key = readIdempotencyKey(req, body)
+      if (!key.ok) {
+        sendJson(res, 400, { error: key.message, code: key.code })
+        return
       }
-      return callRpc(ctx.db, 'agent_decide_action', {
+      return callRpc(ctx.db, 'ops_decide_action', {
+        p_idempotency_key: key.key,
         p_action_id: body.actionId,
         p_decision: body.decision,
         p_reason: reason,
+        p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
         p_args_patch: body.argsPatch && typeof body.argsPatch === 'object' ? body.argsPatch : null,
       }, res)
+    }
     case 'cancel':
       return callRpc(ctx.db, 'cancel_agent_action', { p_action_id: body.actionId, p_reason: reason }, res)
     case 'set_cap':

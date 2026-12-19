@@ -383,7 +383,7 @@ test('the agents API applies human decisions through audited RPCs and keeps simu
   assert.ok(notices.some((n) => /Swift Water Rescue Team has been dispatched/.test(n.body)), 'the linked citizen hears about the dispatch')
 
   assert.equal((await call(helper, 'helper', { operation: 'set_cap', mode: 'shadow', reason: 'Not allowed for helpers' })).status, 403)
-  const bad = await call(helper, 'helper', { operation: 'decide', actionId: '00000000-0000-0000-0000-000000000000', decision: 'approve', reason: 'Looks right to me' })
+  const bad = await call(helper, 'helper', { operation: 'decide', actionId: '00000000-0000-0000-0000-000000000000', decision: 'approve', reason: 'Looks right to me', idempotencyKey: 'decide-unknown-01' })
   assert.equal(bad.status, 404)
   await service('sim_end_run', { p_run_id: started.body.runId })
 })

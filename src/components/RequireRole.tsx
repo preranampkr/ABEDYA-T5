@@ -78,7 +78,8 @@ export default function RequireRole({ role, children }: { role: UserRole | UserR
   if (auth.loading) return <div className="drishti-loading" role="status">Restoring your ABHEDYA session…</div>
   if (!auth.session) {
     if (!auth.configured && isLocalPreviewEnabled()) return children
-    const loginRole = allowed.includes('helper') ? 'helper' : 'victim'
+    // A route that lists citizens first (the companion) sends visitors to the citizen login.
+    const loginRole = allowed[0] !== 'victim' && allowed.includes('helper') ? 'helper' : 'victim'
     return <Navigate to={`/${loginRole}/login`} replace state={{ from: location }} />
   }
   if (!auth.configured) {

@@ -154,6 +154,10 @@ test('isolateSnapshot removes fixtures and everything that refers to them, excep
     events: [{ id: 10, aggregate_id: 'SNK-1' }, { id: 11, aggregate_id: 'INC-2' }],
     tasks: [{ id: 1, event_id: 10 }, { id: 2, event_id: 11 }],
     messages: [{ id: 'm1', report_id: 'SNK-1' }, { id: 'm2', report_id: 'SNK-2' }],
+    field: {
+      reports: [{ id: 1, incident_id: 'SNK-1', order_id: 'ORD-1', unit_id: 'UNIT-1', status: 'en_route' }, { id: 2, incident_id: 'SNK-2', order_id: 'ORD-2', unit_id: 'UNIT-STGTEST-1', status: 'blocked' }],
+      supplies: [{ unitId: 'UNIT-1', items: { life_jackets: 4 }, version: 1 }, { unitId: 'UNIT-STGTEST-1', items: {}, version: 1 }],
+    },
   }
   const live = isolateSnapshot(s, 'live_demo')
   assert.deepEqual(live.hidden, { reports: 1, units: 1 })
@@ -163,6 +167,8 @@ test('isolateSnapshot removes fixtures and everything that refers to them, excep
   assert.deepEqual(live.snapshot.actions.map((a) => a.id), ['a1'])
   assert.deepEqual(live.snapshot.tasks.map((x) => x.id), [1])
   assert.deepEqual(live.snapshot.messages.map((m) => m.id), ['m1'])
+  assert.deepEqual(live.snapshot.field.reports.map((f) => f.id), [1], 'fixture field reports never reach the live view')
+  assert.deepEqual(live.snapshot.field.supplies.map((u) => u.unitId), ['UNIT-1'])
   assert.equal(isolateSnapshot(s, 'qa').snapshot, s)
 })
 
@@ -274,4 +280,24 @@ test('approving a decision is idempotent and a second approval is refused', asyn
 test('operators cannot read or write idempotency receipts directly', async () => {
   const { error } = await t.rpc(helper, 'ops_receipt_lookup', { p_key: 'decide-key-0002', p_actor: helper, p_operation: 'decide_action', p_request: '{}' })
   assert.ok(error, 'ops_receipt_lookup is not callable by operators')
+})
+
+test('field helpers: latest status ignores supplies-only updates and flags a blocked team', async () => {
+  const { latestFieldStatus, isTeamBlocked, suppliesFor, fieldReportsFor } = await import('../src/features/ops/model.ts')
+  const field = {
+    reports: [
+      { id: 3, order_id: 'ORD-1', status: 'supplies' },
+      { id: 2, order_id: 'ORD-1', status: 'blocked', note: 'Bridge out' },
+      { id: 1, order_id: 'ORD-1', status: 'en_route' },
+      { id: 4, order_id: 'ORD-9', status: 'on_scene' },
+    ],
+    supplies: [{ unitId: 'UNIT-1', items: { fuel_litres: 20 }, version: 3 }],
+  }
+  assert.equal(latestFieldStatus(field, 'ORD-1').id, 2)
+  assert.equal(isTeamBlocked(field, 'ORD-1'), true)
+  assert.equal(isTeamBlocked(field, 'ORD-9'), false)
+  assert.equal(isTeamBlocked(null, 'ORD-1'), false)
+  assert.equal(fieldReportsFor(field, 'ORD-1').length, 3)
+  assert.equal(suppliesFor(field, 'UNIT-1').version, 3)
+  assert.equal(suppliesFor(field, 'UNIT-2'), null)
 })

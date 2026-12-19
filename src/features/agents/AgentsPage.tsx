@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, FlaskConical, PauseCircle, PlayCircle, RefreshCw, ShieldAlert, XCircle } from 'lucide-react'
 import DashboardLayout from '../../components/DashboardLayout'
 import { Button } from '../../components/ui/button'
-import { apiRequest, isBackendConnected } from '../../lib/apiClient'
+import { apiRequest, idempotentPost, isBackendConnected } from '../../lib/apiClient'
 import { AGENTS, type AgentName } from '../../../packages/contracts/index.ts'
 
 /** Pipeline order: observe, triage, dispatch, communicate. */
@@ -129,7 +129,9 @@ function AgentsPage() {
   const post = useCallback(async (body: Record<string, unknown>, success: string) => {
     setBusy(true)
     try {
-      await apiRequest('/api/agents', { method: 'POST', body: JSON.stringify(body) })
+      // Decisions are idempotent: a double click replays the first result.
+      if (body.operation === 'decide') await idempotentPost('/api/agents', body)
+      else await apiRequest('/api/agents', { method: 'POST', body: JSON.stringify(body) })
       setNotice(success)
       await load()
     } catch (err) {
@@ -221,7 +223,7 @@ function AgentsPage() {
           {pending.length === 0 && <p className="agents-muted">Nothing is waiting. Routine work runs automatically within policy.</p>}
           {pending.map((action) => (
             <DecisionCard key={action.id} action={action} busy={busy}
-              onDecide={(id, decision, reason) => void post({ operation: 'decide', actionId: id, decision, reason }, `Action ${decision === 'approve' ? 'approved' : 'rejected'}.`)} />
+              onDecide={(id, decision, reason) => void post({ operation: 'decide', actionId: id, decision, reason, datasetMode: action.simulated ? 'replay' : 'live_demo' }, `Action ${decision === 'approve' ? 'approved' : 'rejected'}.`)} />
           ))}
         </section>
 

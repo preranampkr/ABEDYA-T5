@@ -222,6 +222,24 @@ export interface SystemHealth {
 export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null }
 
 /** Everything the workspace loads in one refresh. Sections that failed are null. */
+/** A field report a helper sent from the companion app (public.ops_field_reports, append-only). */
+export interface FieldReportRow {
+  id: number
+  incident_id: string
+  order_id: string
+  unit_id: string
+  status: 'en_route' | 'on_scene' | 'rescued' | 'blocked' | 'supplies'
+  note: string | null
+  rescued_count: number | null
+  supplies: Record<string, number> | null
+  actor_id: string
+  actor_label: string
+  simulation_run_id: string | null
+  created_at: string
+}
+export interface UnitSupplies { unitId: string; items: Record<string, number>; version: number; updatedAt: string }
+export interface FieldActivity { reports: FieldReportRow[]; supplies: UnitSupplies[] }
+
 export interface Snapshot {
   reports: ReportRow[] | null
   analyses: StoredAnalysisRow[] | null
@@ -245,12 +263,14 @@ export interface Snapshot {
   situation: SituationSummary | null
   /** Server-derived worker health (public.ops_system_health). */
   health: SystemHealth | null
+  /** Field status and supplies reported by helpers (public.ops_field_activity). */
+  field: FieldActivity | null
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null,
+  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null,
 }
 
 // ---------------------------------------------------------------------------
@@ -785,6 +805,10 @@ export function isolateSnapshot(s: Snapshot, mode: DatasetMode): Isolated {
       events: keep(s.events, (e) => fixtureEvents.has(e.id)),
       messages: keep(s.messages, (m) => touches(m.report_id)),
       tasks: keep(s.tasks, (t) => fixtureEvents.has(t.event_id)),
+      field: s.field === null ? null : {
+        reports: s.field.reports.filter((f) => !fixtureReports.has(f.incident_id) && !fixtureUnits.has(f.unit_id) && !fixtureOrders.has(f.order_id)),
+        supplies: s.field.supplies.filter((u) => !fixtureUnits.has(u.unitId)),
+      },
     },
   }
 }
@@ -844,4 +868,33 @@ export function distanceKm(a: [number, number], b: [number, number]): number {
   const dLon = rad(b[1] - a[1])
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2
   return 2 * 6371 * Math.asin(Math.sqrt(h))
+}
+
+// ---------------------------------------------------------------------------
+// Field reports from the companion app
+// ---------------------------------------------------------------------------
+
+export const FIELD_STATUS_LABEL: Record<FieldReportRow['status'], string> = {
+  en_route: 'En route', on_scene: 'On scene', rescued: 'Rescued', blocked: 'Blocked', supplies: 'Supplies updated',
+}
+
+/** Field reports for one dispatch order, newest first. */
+export function fieldReportsFor(field: FieldActivity | null, orderId: string | null | undefined): FieldReportRow[] {
+  if (!field || !orderId) return []
+  return field.reports.filter((f) => f.order_id === orderId)
+}
+
+/** The latest status report (not a supplies-only update) for an order, if any. */
+export function latestFieldStatus(field: FieldActivity | null, orderId: string | null | undefined): FieldReportRow | null {
+  return fieldReportsFor(field, orderId).find((f) => f.status !== 'supplies') ?? null
+}
+
+/** True when the team's latest status for this order is Blocked. */
+export function isTeamBlocked(field: FieldActivity | null, orderId: string | null | undefined): boolean {
+  return latestFieldStatus(field, orderId)?.status === 'blocked'
+}
+
+export function suppliesFor(field: FieldActivity | null, unitId: string | null | undefined): UnitSupplies | null {
+  if (!field || !unitId) return null
+  return field.supplies.find((s) => s.unitId === unitId) ?? null
 }

@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { createSenaHandler } from '../api/sena/index.ts'
 import { createTestDb } from './support/supabaseTestDb.mjs'
 
@@ -22,7 +23,8 @@ function request(method, body) {
   const req = new EventEmitter()
   req.method = method
   req.url = '/api/sena'
-  req.headers = { host: 'abhedya.test', authorization: 'Bearer test' }
+  // Every request carries its own Idempotency-Key, which dispatch now requires.
+  req.headers = { host: 'abhedya.test', authorization: 'Bearer test', 'idempotency-key': `test-${randomUUID()}` }
   if (body !== undefined) req.body = body
   return req
 }
@@ -227,7 +229,7 @@ test('dispatch makes no follow-up SANKET calls after the RPC', async () => {
   }
   const { status, body } = await call(db, 'POST', dispatchBody('SNK-1', 'UNIT-1'))
   assert.equal(status, 201)
-  assert.deepEqual(calls, ['sena_commit_assignment'])
+  assert.deepEqual(calls, ['ops_dispatch'], 'dispatch goes through the idempotent wrapper only')
   assert.equal(body.incidentStatus, 'in_progress')
   assert.deepEqual(body.warnings, [])
 })

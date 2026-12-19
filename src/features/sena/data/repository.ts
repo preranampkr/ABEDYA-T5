@@ -1,4 +1,4 @@
-import { apiRequest, isBackendConnected } from '../../../lib/apiClient.ts'
+import { apiRequest, idempotentPost, isBackendConnected } from '../../../lib/apiClient.ts'
 import { medhaRepository } from '../../medha/data/repository.ts'
 import { senaStore } from './senaStore.ts'
 import type { DispatchOrder, FieldLogEntry, ResponseUnit, SenaDispatchStatus, SenaIncidentItem } from '../types'
@@ -62,10 +62,9 @@ export const senaRepository = {
     assignedBy: string
   }): Promise<DispatchOrder> {
     if (isBackendConnected()) {
-      const result = await apiRequest<{ order: DispatchOrder }>('/api/sena', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'dispatch', ...params }),
-      })
+      // Live screen: never dispatches test or simulation records. A repeated click
+      // replays the first order instead of dispatching twice.
+      const result = await idempotentPost<{ order: DispatchOrder }>('/api/sena', { action: 'dispatch', ...params, datasetMode: 'live_demo' })
       return result.order
     }
     return senaStore.dispatchTeam(params)

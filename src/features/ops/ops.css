@@ -668,6 +668,14 @@ a.ops-kpi:hover { background: var(--glass); }
 .cc-messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .cc-messages li { padding: 8px 10px; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line); border-left: 2px dashed rgba(255, 207, 138, .5); }
 .cc-messages p { margin: 0 0 4px; font-size: 13px; line-height: 1.45; }
+/* Field reports sent from the companion app */
+.cc-field { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.cc-field li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 10px; border-radius: var(--r-2); box-shadow: inset 0 0 0 1px var(--line); }
+.cc-field li.is-bad { box-shadow: inset 0 0 0 1px var(--s-bad); color: var(--s-bad); }
+.cc-field small { color: var(--text-3); margin-left: auto; }
+.cc-supplies { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
+.cc-supplies strong { color: var(--text); }
+.cc-supplies small { color: var(--text-3); }
 .cc-messages small { font-size: 11.5px; color: var(--text-3); }
 .cc-audit summary { cursor: pointer; display: flex; align-items: center; gap: 7px; font: 500 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); list-style: none; }
 .cc-audit summary::-webkit-details-marker { display: none; }

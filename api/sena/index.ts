@@ -7,6 +7,7 @@ import {
   type ActiveUserRole,
   type AuthenticatedContext,
 } from '../_lib/server.ts'
+import { markReplay, readIdempotencyKey } from '../_lib/idempotency.ts'
 
 interface DbUnitRow {
   id: string
@@ -62,6 +63,7 @@ interface DispatchRpcResult {
   previousOrder?: DbDispatchRow
   incidentStatus?: string
   replayed?: boolean
+  requestHash?: string
   entry?: Record<string, unknown>
 }
 
@@ -103,12 +105,16 @@ export const DISPATCH_ERROR_STATUS: Record<string, number> = {
   order_closed: 409,
   idempotency_key_reused: 409,
   dataset_mismatch: 409,
+  idempotency_key_required: 400,
+  invalid_idempotency_key: 400,
 }
 
 class SenaRequestError extends Error {
   readonly statusCode: number
   readonly code: string
   readonly details?: unknown
+  /** Set when an idempotent request replayed a stored refusal. */
+  replayed?: boolean
 
   constructor(statusCode: number, code: string, message: string, details?: unknown) {
     super(message)
@@ -192,12 +198,14 @@ async function callDispatchRpc(
   }
   if (!result.ok) {
     const code = result.code ?? 'dispatch_failed'
-    throw new SenaRequestError(
+    const refusal = new SenaRequestError(
       DISPATCH_ERROR_STATUS[code] ?? 400,
       code,
       result.message ?? 'Dispatch request was rejected.',
       result.details,
     )
+    if (typeof result.replayed === 'boolean') refusal.replayed = result.replayed
+    throw refusal
   }
   return result
 }
@@ -239,7 +247,7 @@ async function handleLog(auth: AuthenticatedContext, body: Record<string, unknow
   sendJson(res, 200, { entry: result.entry })
 }
 
-async function handleDispatch(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
+async function handleDispatch(auth: AuthenticatedContext, req: IncomingMessage, body: Record<string, unknown>, res: ServerResponse) {
   const incidentId = requiredString(body, 'incidentId')
   const unitId = requiredString(body, 'unitId')
   const missionBrief = requiredString(body, 'missionBrief')
@@ -250,27 +258,24 @@ async function handleDispatch(auth: AuthenticatedContext, body: Record<string, u
 
   // The dispatcher's name is taken from their profile inside the RPC; a client-supplied
   // assignedBy label is no longer trusted.
-  // With an idempotency key, a retry returns the first order instead of dispatching again,
-  // and the dataset mode stops a live screen dispatching test or replay records.
-  const idempotencyKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : null
-  const result = idempotencyKey
-    ? await callDispatchRpc(auth, 'ops_dispatch', {
-      p_idempotency_key: idempotencyKey,
-      p_incident_id: incidentId,
-      p_unit_id: unitId,
-      p_priority: priority,
-      p_mission_brief: missionBrief,
-      p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
-    })
-    : await callDispatchRpc(auth, 'sena_commit_assignment', {
-      p_incident_id: incidentId,
-      p_unit_id: unitId,
-      p_priority: priority,
-      p_mission_brief: missionBrief,
-    })
+  // An Idempotency-Key is required: a retry returns the first order (or the first refusal)
+  // instead of dispatching again, and the dataset mode stops a live screen dispatching test
+  // or replay records. Concurrent dispatches are serialised by the row locks and unique
+  // indexes in sena_commit_assignment.
+  const key = readIdempotencyKey(req, body)
+  if (!key.ok) throw new SenaRequestError(400, key.code, key.message)
+  const result = await callDispatchRpc(auth, 'ops_dispatch', {
+    p_idempotency_key: key.key,
+    p_incident_id: incidentId,
+    p_unit_id: unitId,
+    p_priority: priority,
+    p_mission_brief: missionBrief,
+    p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
+  })
   // The RPC advances the SANKET report in the same transaction, so there is nothing
   // left to sync here. warnings stays in the response for client compatibility.
-  sendJson(res, 201, {
+  markReplay(res, result.replayed === true, result.requestHash)
+  sendJson(res, result.replayed === true ? 200 : 201, {
     order: mapDispatch(result.order as DbDispatchRow),
     incidentStatus: result.incidentStatus,
     replayed: result.replayed === true,
@@ -371,17 +376,19 @@ export function createSenaHandler(authenticate: SenaAuthenticator = authenticate
         const action = typeof body.action === 'string' ? body.action : 'dispatch'
         if (action === 'log') return await handleLog(auth, body, res)
         if (action === 'reassign') return await handleReassign(auth, body, res)
-        if (action === 'dispatch') return await handleDispatch(auth, body, res)
+        if (action === 'dispatch') return await handleDispatch(auth, req, body, res)
         throw new SenaRequestError(400, 'invalid_input', `Unknown SENA action "${action}".`)
       }
 
       await handleStage(auth, body, res)
     } catch (error) {
       if (error instanceof SenaRequestError) {
+        if (error.replayed !== undefined) markReplay(res, error.replayed)
         sendJson(res, error.statusCode, {
           error: error.message,
           code: error.code,
           ...(error.details !== undefined ? { details: error.details } : {}),
+          ...(error.replayed !== undefined ? { replayed: error.replayed } : {}),
         })
         return
       }
