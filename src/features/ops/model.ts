@@ -1,0 +1,542 @@
+// Pure view-model for the operations workspace. No React, no network: everything
+// here derives display state from rows the backend already returned, so it can be
+// unit-tested and never re-implements agent decisions.
+
+export type Priority = 'critical' | 'high' | 'medium' | 'low'
+export type Scope = 'all' | 'real' | 'simulated'
+
+export const PRIORITY_RANK: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 }
+
+export interface ReportLocation {
+  label: string | null
+  locality: string | null
+  taluk: string | null
+  district: string | null
+  latitude: number | null
+  longitude: number | null
+}
+
+export interface AnalysisFactor { key: string; label: string; points: number; explanation: string }
+
+/** A report as returned by get_medha_incidents (staff-only RPC). */
+export interface ReportRow {
+  id: string
+  reportType: string
+  category: string
+  urgency: Priority
+  status: string
+  createdAt: string
+  updatedAt: string
+  location: ReportLocation
+  assistanceNeeds: string[]
+  summary: string
+  details: string | null
+  assignedTo: string | null
+  provenance: { sourceMode: string; sourceLabel: string | null; note: string | null }
+  originKind: string
+  verificationStatus: string
+  reportedImpacts?: { peopleAffected: number | null; reportedInjuries: number | null; vulnerablePeople: number | null; peopleTrapped: number | null }
+  analysis?: { priority: Priority; score: number; confidence: number; factors: AnalysisFactor[]; unknownFactors?: AnalysisFactor[]; assessedAt: string; algorithmVersion: string } | null
+  priorityOverride?: { priority: Priority; previousPriority: Priority | null; reason: string; at: string; by: string } | null
+}
+
+export interface StoredAnalysisRow {
+  report_id: string
+  algorithm_version: string
+  suggested_priority: Priority
+  score: number
+  confidence: number
+  factors: Record<string, unknown>
+  assessed_at: string
+}
+
+export interface IncidentRow {
+  id: string
+  status: string
+  primary_membership_id: number
+  simulation_run_id: string | null
+  priority_snapshot: Priority | null
+  priority_version?: number
+  created_by_kind: string
+  created_at: string
+  updated_at?: string
+  merged_into?: string | null
+  primary_review_reason?: string | null
+}
+
+export interface MembershipRow {
+  id: number
+  incident_id: string
+  report_id: string
+  role: 'primary' | 'linked'
+  cause: string
+  previous_membership_id: number | null
+  linked_by_kind: string
+  linked_by_label: string
+  score: number | null
+  reasons: unknown
+  linked_at: string
+  ended_at: string | null
+  end_reason: string | null
+}
+
+export interface CandidateRow {
+  id: number
+  report_id: string
+  incident_id: string
+  matched_report_id: string | null
+  score: number | null
+  band: 'review' | 'possibly_related'
+  reasons: unknown
+  decision: 'pending' | 'confirmed' | 'rejected'
+  reviewed_at: string | null
+  review_note: string | null
+  created_at: string
+}
+
+export interface OrderRow {
+  id: string
+  incident_id: string
+  unit_id: string
+  unit_name: string
+  status: string
+  priority: Priority
+  mission_brief: string
+  dispatched_at: string
+  updated_at: string
+  assigned_by: string
+  assigned_by_id: string | null
+  field_logs: Array<{ id: string; at: string; by: string; text: string; stage?: string }>
+  released_at?: string | null
+  superseded_by?: string | null
+  reassignment_reason?: string | null
+}
+
+export interface LinkRow { order_id: string; incident_id: string; order_priority: Priority }
+
+export interface UnitRow {
+  id: string
+  name: string
+  agency: string
+  call_sign: string | null
+  status: string
+  capabilities: string[]
+  personnel_count: number | null
+  assigned_incident_id: string | null
+  current_location: { label?: string; locality?: string; latitude?: number; longitude?: number } | null
+  base_location?: { label?: string; locality?: string; latitude?: number; longitude?: number } | null
+  simulation_run_id?: string | null
+  updated_at?: string
+}
+
+export interface GuardResult { guard: string; result: 'pass' | 'fail' | 'uncertain'; detail?: Record<string, unknown> }
+
+export interface ActionRow {
+  id: string
+  agent: string
+  action_type: string
+  target_id: string
+  args: Record<string, unknown>
+  rationale: string | null
+  simulated: boolean
+  simulation_run_id: string | null
+  correlation_id: string | null
+  resolved_mode: string
+  guard_results: GuardResult[]
+  status: string
+  result: Record<string, unknown> | null
+  error: { code?: string; message?: string } | null
+  executed_by_kind: 'agent' | 'human' | null
+  decided_by?: string | null
+  decided_at: string | null
+  decision_reason: string | null
+  created_at: string
+}
+
+export interface EventRow {
+  id: number
+  event_type: string
+  aggregate_type?: string
+  aggregate_id: string
+  payload?: Record<string, unknown>
+  correlation_id: string | null
+  simulation_run_id: string | null
+  created_at: string
+}
+
+export interface MessageRow {
+  id: string
+  audience: 'citizen' | 'public'
+  report_id: string | null
+  district: string | null
+  language: string
+  body: string
+  composed_by: string
+  simulation_run_id: string | null
+  action_id: string | null
+  incident_id: string | null
+  source_event_id: number | null
+  logical_key: string | null
+  published_at: string
+}
+
+export interface TaskRow {
+  id: number
+  agent: string
+  event_id: number
+  status: string
+  attempt: number
+  max_attempts: number
+  last_error: string | null
+  simulation_run_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentRow { agent: string; native_name: string; enabled: boolean; last_heartbeat_at: string | null; last_worker: string | null; responsibility?: string }
+export interface PolicyRow { action_type: string; agent: string; description: string; mode_real: string; mode_simulated: string; consequential: boolean; approver_role: string; guards?: Record<string, unknown> }
+export interface ControlsRow { global_mode_cap: string; reason: string | null; set_at: string }
+export interface ObservationRow { id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null }
+export interface RiskRow { id: string; observation_id: string; district: string; level: string; score: number; reasons: unknown; algorithm_version: string; simulation_run_id: string | null; assessed_at: string }
+export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null }
+
+/** Everything the workspace loads in one refresh. Sections that failed are null. */
+export interface Snapshot {
+  reports: ReportRow[] | null
+  analyses: StoredAnalysisRow[] | null
+  incidents: IncidentRow[] | null
+  memberships: MembershipRow[] | null
+  candidates: CandidateRow[] | null
+  orders: OrderRow[] | null
+  links: LinkRow[] | null
+  units: UnitRow[] | null
+  actions: ActionRow[] | null
+  events: EventRow[] | null
+  messages: MessageRow[] | null
+  tasks: TaskRow[] | null
+  agents: AgentRow[] | null
+  policies: PolicyRow[] | null
+  controls: ControlsRow | null
+  observations: ObservationRow[] | null
+  risks: RiskRow[] | null
+  runs: SimulationRunRow[] | null
+}
+
+export const EMPTY_SNAPSHOT: Snapshot = {
+  reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
+  units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
+  controls: null, observations: null, risks: null, runs: null,
+}
+
+// ---------------------------------------------------------------------------
+// Action status: a proposal is never presented as something that happened.
+// ---------------------------------------------------------------------------
+
+export type ActionPhase = 'done' | 'needs_decision' | 'proposed_only' | 'failed' | 'closed'
+
+export const ACTION_STATUS: Record<string, { label: string; phase: ActionPhase }> = {
+  executed: { label: 'Executed', phase: 'done' },
+  awaiting_approval: { label: 'Awaiting approval', phase: 'needs_decision' },
+  escalated: { label: 'Escalated to a person', phase: 'needs_decision' },
+  shadowed: { label: 'Proposed only (shadow mode, not executed)', phase: 'proposed_only' },
+  proposed: { label: 'Proposed, not executed', phase: 'proposed_only' },
+  failed: { label: 'Failed', phase: 'failed' },
+  rejected: { label: 'Rejected by a person', phase: 'closed' },
+  cancelled: { label: 'Cancelled', phase: 'closed' },
+}
+
+export function actionStatus(status: string): { label: string; phase: ActionPhase } {
+  return ACTION_STATUS[status] ?? { label: `Not executed (${status})`, phase: 'proposed_only' }
+}
+
+export const isPendingDecision = (action: Pick<ActionRow, 'status'>) => actionStatus(action.status).phase === 'needs_decision'
+
+/** Report ids an action is about: its target plus any report ids in its arguments. */
+export function actionReportIds(action: Pick<ActionRow, 'target_id' | 'args'>): string[] {
+  const ids = new Set<string>([action.target_id])
+  for (const key of ['reportId', 'newReportId', 'primaryReportId', 'overrideSupersededBy']) {
+    const value = action.args?.[key]
+    if (typeof value === 'string') ids.add(value)
+  }
+  return [...ids]
+}
+
+// ---------------------------------------------------------------------------
+// Incidents
+// ---------------------------------------------------------------------------
+
+export interface IncidentMember {
+  membership: MembershipRow
+  report: ReportRow | null
+  analysis: StoredAnalysisRow | null
+}
+
+export interface IncidentView {
+  id: string
+  row: IncidentRow
+  simulated: boolean
+  primary: IncidentMember | null
+  members: IncidentMember[]
+  history: MembershipRow[]
+  priority: Priority | null
+  status: string
+  open: boolean
+  orders: OrderRow[]
+  activeOrder: OrderRow | null
+  candidates: CandidateRow[]
+  pendingDecisions: ActionRow[]
+  actions: ActionRow[]
+  messages: MessageRow[]
+  location: ReportLocation | null
+  lastActivityAt: string
+}
+
+const ACTIVE_ORDER = new Set(['pending_dispatch', 'dispatched', 'en_route', 'on_scene', 'operation_underway'])
+export const isActiveOrder = (order: Pick<OrderRow, 'status'>) => ACTIVE_ORDER.has(order.status)
+
+const latest = (...dates: Array<string | null | undefined>) =>
+  dates.filter((d): d is string => !!d).sort().at(-1) ?? ''
+
+export function buildIncidents(s: Snapshot): IncidentView[] {
+  if (!s.incidents) return []
+  const reports = new Map((s.reports ?? []).map((r) => [r.id, r]))
+  const analyses = new Map((s.analyses ?? []).map((a) => [a.report_id, a]))
+  const membershipsByIncident = groupBy(s.memberships ?? [], (m) => m.incident_id)
+  const orderIncident = new Map((s.links ?? []).map((l) => [l.order_id, l.incident_id]))
+  const ordersByIncident = groupBy((s.orders ?? []).filter((o) => orderIncident.has(o.id)), (o) => orderIncident.get(o.id)!)
+  const candidatesByIncident = groupBy(s.candidates ?? [], (c) => c.incident_id)
+  const candidatesByReport = groupBy(s.candidates ?? [], (c) => c.report_id)
+
+  return s.incidents.map((row) => {
+    const history = (membershipsByIncident.get(row.id) ?? []).slice().sort((a, b) => a.id - b.id)
+    const members = history.filter((m) => !m.ended_at).map((membership) => ({
+      membership,
+      report: reports.get(membership.report_id) ?? null,
+      analysis: analyses.get(membership.report_id) ?? null,
+    }))
+    const primary = members.find((m) => m.membership.id === row.primary_membership_id) ?? members.find((m) => m.membership.role === 'primary') ?? null
+    const reportIds = new Set(members.map((m) => m.membership.report_id))
+    const allReportIds = new Set(history.map((m) => m.report_id))
+    const actions = (s.actions ?? []).filter((a) => a.target_id === row.id || a.args?.incidentId === row.id || actionReportIds(a).some((id) => reportIds.has(id)))
+    const orders = (ordersByIncident.get(row.id) ?? []).slice().sort((a, b) => b.dispatched_at.localeCompare(a.dispatched_at))
+    const messages = (s.messages ?? []).filter((m) => m.incident_id === row.id || (m.report_id !== null && allReportIds.has(m.report_id)))
+    const candidates = [
+      ...(candidatesByIncident.get(row.id) ?? []),
+      ...[...reportIds].flatMap((id) => candidatesByReport.get(id) ?? []),
+    ].filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i)
+    const primaryReport = primary?.report ?? null
+    const status = row.status === 'open' && primaryReport && ['resolved', 'closed'].includes(primaryReport.status) ? primaryReport.status : row.status
+    return {
+      id: row.id,
+      row,
+      simulated: row.simulation_run_id !== null,
+      primary,
+      members,
+      history,
+      priority: row.priority_snapshot,
+      status,
+      open: status === 'open',
+      orders,
+      activeOrder: orders.find(isActiveOrder) ?? null,
+      candidates,
+      pendingDecisions: actions.filter(isPendingDecision),
+      actions,
+      messages,
+      location: primaryReport?.location ?? null,
+      lastActivityAt: latest(row.updated_at, row.created_at, ...members.map((m) => m.report?.updatedAt),
+        ...orders.map((o) => o.updated_at), ...actions.map((a) => a.created_at), ...messages.map((m) => m.published_at)),
+    }
+  })
+}
+
+export function inScope(simulated: boolean, scope: Scope): boolean {
+  return scope === 'all' || (scope === 'simulated') === simulated
+}
+
+/** Highest priority first, then most recent activity. */
+export function compareIncidents(a: IncidentView, b: IncidentView): number {
+  return (PRIORITY_RANK[b.priority ?? ''] ?? 0) - (PRIORITY_RANK[a.priority ?? ''] ?? 0)
+    || b.lastActivityAt.localeCompare(a.lastActivityAt)
+}
+
+/** Simulation flag for a report, from its incident membership (reports RPCs do not return it). */
+export function reportSimulation(s: Snapshot): Map<string, boolean> {
+  const incidentSim = new Map((s.incidents ?? []).map((i) => [i.id, i.simulation_run_id !== null]))
+  const out = new Map<string, boolean>()
+  for (const m of s.memberships ?? []) out.set(m.report_id, incidentSim.get(m.incident_id) ?? false)
+  for (const r of s.reports ?? []) {
+    if (!out.has(r.id)) out.set(r.id, /simulat/i.test(`${r.provenance?.sourceLabel ?? ''} ${r.provenance?.note ?? ''}`))
+  }
+  return out
+}
+
+/** Which incident a report currently belongs to. */
+export function incidentOfReport(s: Snapshot): Map<string, string> {
+  return new Map((s.memberships ?? []).filter((m) => !m.ended_at).map((m) => [m.report_id, m.incident_id]))
+}
+
+// ---------------------------------------------------------------------------
+// Timeline
+// ---------------------------------------------------------------------------
+
+export interface TimelineEntry {
+  at: string
+  kind: 'report' | 'membership' | 'event' | 'action' | 'order' | 'field_log' | 'message'
+  title: string
+  detail: string | null
+  actor: string | null
+  tone: 'neutral' | 'good' | 'warn' | 'bad'
+  simulated: boolean
+}
+
+const EVENT_TITLE: Record<string, string> = {
+  'incident.reported': 'Report received',
+  'incident.consolidated': 'NIRIKSHA placed the report in an incident',
+  'incident.assessed': 'TATPAR assessment recorded',
+  'incident.verified': 'Report verified',
+  'incident.primary_review_needed': 'Primary report needs review',
+  'incident.primary_changed': 'Primary report changed',
+  'incident.priority_changed': 'Incident priority changed',
+  'dispatch.committed': 'Unit dispatched',
+  'dispatch.stage_changed': 'Dispatch stage changed',
+  'dispatch.resolved': 'Dispatch resolved',
+}
+
+export function eventTitle(type: string): string {
+  return EVENT_TITLE[type] ?? type
+}
+
+export function buildTimeline(incident: IncidentView, events: EventRow[]): TimelineEntry[] {
+  const ids = new Set([incident.id, ...incident.history.map((m) => m.report_id), ...incident.orders.map((o) => o.id)])
+  const sim = incident.simulated
+  const entries: TimelineEntry[] = []
+  for (const m of incident.members) {
+    if (m.report) entries.push({ at: m.report.createdAt, kind: 'report', title: `Report ${m.report.id} submitted`, detail: m.report.summary, actor: 'Citizen', tone: 'neutral', simulated: sim })
+  }
+  for (const m of incident.history) {
+    const at = m.linked_at
+    if (at) entries.push({ at, kind: 'membership', title: `${m.report_id} ${m.role === 'primary' ? 'is the primary report' : 'linked'} (${m.cause.replace('_', ' ')})`, detail: null, actor: m.linked_by_label, tone: 'neutral', simulated: sim })
+    if (m.ended_at) entries.push({ at: m.ended_at, kind: 'membership', title: `${m.report_id} left the incident (${m.end_reason ?? 'ended'})`, detail: null, actor: null, tone: 'warn', simulated: sim })
+  }
+  for (const e of events) {
+    if (!ids.has(e.aggregate_id) && !(typeof e.payload?.reportId === 'string' && ids.has(e.payload.reportId as string))) continue
+    entries.push({ at: e.created_at, kind: 'event', title: eventTitle(e.event_type), detail: null, actor: null, tone: 'neutral', simulated: e.simulation_run_id !== null })
+  }
+  for (const a of incident.actions) {
+    const st = actionStatus(a.status)
+    entries.push({
+      at: a.decided_at ?? a.created_at, kind: 'action', title: `${a.agent}: ${a.action_type} — ${st.label}`,
+      detail: a.decision_reason ?? a.rationale, actor: a.executed_by_kind === 'human' ? 'Person' : a.agent,
+      tone: st.phase === 'done' ? 'good' : st.phase === 'failed' ? 'bad' : st.phase === 'needs_decision' ? 'warn' : 'neutral', simulated: a.simulated,
+    })
+  }
+  for (const o of incident.orders) {
+    entries.push({ at: o.dispatched_at, kind: 'order', title: `${o.unit_name} assigned (${o.priority})`, detail: o.mission_brief, actor: o.assigned_by, tone: 'good', simulated: sim })
+    for (const log of o.field_logs ?? []) entries.push({ at: log.at, kind: 'field_log', title: log.stage ? `Field update: ${log.stage.replace(/_/g, ' ')}` : 'Field log', detail: log.text, actor: log.by, tone: 'neutral', simulated: sim })
+  }
+  for (const m of incident.messages) {
+    entries.push({ at: m.published_at, kind: 'message', title: `SANDESH ${m.audience} message published`, detail: m.body, actor: m.composed_by === 'llm' ? 'SANDESH (LLM-composed)' : 'SANDESH (template)', tone: 'neutral', simulated: m.simulation_run_id !== null })
+  }
+  return entries.sort((a, b) => b.at.localeCompare(a.at))
+}
+
+// ---------------------------------------------------------------------------
+// Agents and freshness
+// ---------------------------------------------------------------------------
+
+export interface AgentSummary {
+  agent: string
+  nativeName: string
+  enabled: boolean
+  heartbeat: 'live' | 'stale' | 'never'
+  lastHeartbeatAt: string | null
+  pending: number
+  running: number
+  dead: number
+  failedActions: number
+  pendingDecisions: number
+  lastAction: ActionRow | null
+}
+
+export const AGENT_ORDER = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'] as const
+
+export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 120_000): AgentSummary[] {
+  const rows = new Map((s.agents ?? []).map((a) => [a.agent, a]))
+  return AGENT_ORDER.map((agent) => {
+    const row = rows.get(agent)
+    const tasks = (s.tasks ?? []).filter((t) => t.agent === agent)
+    const actions = (s.actions ?? []).filter((a) => a.agent === agent)
+    const beat = row?.last_heartbeat_at ? new Date(row.last_heartbeat_at).getTime() : null
+    return {
+      agent,
+      nativeName: row?.native_name ?? '',
+      enabled: row?.enabled ?? false,
+      heartbeat: beat === null ? 'never' : now - beat <= liveWithinMs ? 'live' : 'stale',
+      lastHeartbeatAt: row?.last_heartbeat_at ?? null,
+      pending: tasks.filter((t) => t.status === 'pending').length,
+      running: tasks.filter((t) => t.status === 'running').length,
+      dead: tasks.filter((t) => t.status === 'dead').length,
+      failedActions: actions.filter((a) => a.status === 'failed').length,
+      pendingDecisions: actions.filter(isPendingDecision).length,
+      lastAction: actions.slice().sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null,
+    }
+  })
+}
+
+export function ageLabel(iso: string | null | undefined, now: number): string {
+  if (!iso) return 'never'
+  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
+  if (seconds < 60) return `${seconds}s ago`
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m ago`
+  if (seconds < 86400) return `${Math.round(seconds / 3600)}h ago`
+  return `${Math.round(seconds / 86400)}d ago`
+}
+
+export function freshness(loadedAt: number | null, now: number, staleAfterMs = 90_000): 'loading' | 'fresh' | 'stale' {
+  if (loadedAt === null) return 'loading'
+  return now - loadedAt > staleAfterMs ? 'stale' : 'fresh'
+}
+
+/** Latest risk assessment per district. */
+export function latestRiskByDistrict(risks: RiskRow[]): RiskRow[] {
+  const byDistrict = new Map<string, RiskRow>()
+  for (const r of risks) {
+    const current = byDistrict.get(r.district)
+    if (!current || r.assessed_at > current.assessed_at) byDistrict.set(r.district, r)
+  }
+  return [...byDistrict.values()].sort((a, b) => b.score - a.score)
+}
+
+function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>()
+  for (const item of items) {
+    const k = key(item)
+    const list = out.get(k)
+    if (list) list.push(item)
+    else out.set(k, [item])
+  }
+  return out
+}
+
+export interface AssessedEvent { aggregate_id: string; payload: Record<string, unknown> | null; created_at: string }
+
+/** The newest incident.assessed event per report, as a recorded assessment. Events arrive newest first. */
+export function latestAssessments(events: AssessedEvent[]): StoredAnalysisRow[] {
+  const seen = new Set<string>()
+  const out: StoredAnalysisRow[] = []
+  for (const e of events) {
+    const reportId = typeof e.payload?.reportId === 'string' ? e.payload.reportId : e.aggregate_id
+    if (seen.has(reportId)) continue
+    seen.add(reportId)
+    out.push({
+      report_id: reportId,
+      algorithm_version: String(e.payload?.algorithmVersion ?? 'unknown'),
+      suggested_priority: e.payload?.priority as Priority,
+      score: Number(e.payload?.score),
+      confidence: Number(e.payload?.confidence),
+      factors: {},
+      assessed_at: e.created_at,
+    })
+  }
+  return out
+}

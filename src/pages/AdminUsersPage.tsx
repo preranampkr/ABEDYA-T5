@@ -94,6 +94,7 @@ function AdminUsersPage() {
         <div className="section-heading">
           <div><p className="eyebrow">ADMINISTRATION / ACCESS CONTROL</p><h1>Helper applications</h1></div>
           <div>
+            <Button className="button button-small" size="sm" onClick={() => navigate('/ops')}>Operations workspace</Button>
             <Button className="button button-outline button-small" variant="outline" size="sm" onClick={() => navigate('/admin/agents')}>Agent orchestrator</Button>
             <Button className="button button-outline button-small" variant="outline" size="sm" onClick={() => void loadApplications()}>Refresh</Button>
           </div>

@@ -1,4 +1,4 @@
-import { Bot, Brain, Eye, HeartHandshake, Radio, Users } from 'lucide-react'
+import { Bot, Brain, Eye, HeartHandshake, Radar, Radio, Users } from 'lucide-react'
 import type { ModuleDefinition, WorkspaceRole } from '../types/domain'
 
 export const modulesByRole: Record<WorkspaceRole, ModuleDefinition[]> = {
@@ -29,6 +29,14 @@ export const modulesByRole: Record<WorkspaceRole, ModuleDefinition[]> = {
     },
   ],
   helper: [
+    {
+      id: 'ops',
+      name: 'OPERATIONS',
+      summary: 'Integrated command centre: incidents, assessment, dispatch, messages and agents in one workspace.',
+      purpose: 'One operational view across NIRIKSHA, TATPAR, RAKSHA, SANDESH and the orchestrator.',
+      path: '/ops',
+      icon: Radar,
+    },
     {
       id: 'drishti',
       name: 'NIRIKSHA',

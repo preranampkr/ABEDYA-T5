@@ -1,7 +1,16 @@
 import { createBrowserRouter } from 'react-router-dom'
 import RequireRole from '../components/RequireRole'
 import {
+  AdminOps,
   AdminUsersPage,
+  CommandCentre,
+  IncidentWorkspace,
+  NirikshaOps,
+  OpsLayout,
+  OrchestratorOps,
+  RakshaOps,
+  SandeshOps,
+  TatparOps,
   AgentsPage,
   AuthPage,
   DashboardPage,
@@ -38,5 +47,21 @@ export const router = createBrowserRouter([
   { path: '/admin/users', element: <RequireRole role="admin"><AdminUsersPage /></RequireRole> },
   // Admins cannot open /helper/* routes, so the orchestrator's admin controls live here.
   { path: '/admin/agents', element: <RequireRole role="admin"><AgentsPage /></RequireRole> },
+  {
+    // Integrated operations workspace. Helpers and administrators only; every page
+    // reads through RLS and staff-only RPCs, and writes through authorised paths.
+    path: '/ops',
+    element: <RequireRole role={['helper', 'admin']}><OpsLayout /></RequireRole>,
+    children: [
+      { index: true, element: <CommandCentre /> },
+      { path: 'incidents/:id', element: <IncidentWorkspace /> },
+      { path: 'niriksha', element: <NirikshaOps /> },
+      { path: 'tatpar', element: <TatparOps /> },
+      { path: 'raksha', element: <RakshaOps /> },
+      { path: 'sandesh', element: <SandeshOps /> },
+      { path: 'orchestrator', element: <OrchestratorOps /> },
+      { path: 'admin', element: <AdminOps /> },
+    ],
+  },
   { path: '*', element: <NotFoundPage /> },
 ])

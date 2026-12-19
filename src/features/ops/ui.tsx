@@ -1,0 +1,198 @@
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, CircleDashed, FlaskConical, Inbox, Loader2, ShieldCheck } from 'lucide-react'
+import { useOps } from './OpsContext'
+import { ops } from './data'
+import { actionStatus, ageLabel, isPendingDecision, type ActionRow, type Snapshot } from './model'
+
+export function Panel({
+  title, subtitle, actions, children, loading, error, empty, emptyText = 'Nothing to show.', className = '',
+}: {
+  title: string
+  subtitle?: ReactNode
+  actions?: ReactNode
+  children?: ReactNode
+  loading?: boolean
+  error?: string | null
+  empty?: boolean
+  emptyText?: string
+  className?: string
+}) {
+  let body = children
+  if (error) body = <p className="ops-state ops-state-error" role="alert"><AlertTriangle size={14} aria-hidden="true" /> {error}</p>
+  else if (loading) body = <p className="ops-state" role="status"><Loader2 size={14} className="ops-spin" aria-hidden="true" /> Loading…</p>
+  else if (empty) body = <p className="ops-state"><Inbox size={14} aria-hidden="true" /> {emptyText}</p>
+  return (
+    <section className={`ops-panel ${className}`}>
+      <header className="ops-panel-head">
+        <div>
+          <h2>{title}</h2>
+          {subtitle && <p>{subtitle}</p>}
+        </div>
+        {actions && <div className="ops-panel-actions">{actions}</div>}
+      </header>
+      <div className="ops-panel-body">{body}</div>
+    </section>
+  )
+}
+
+/** Loading/error state for a snapshot section. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSection<K extends keyof Snapshot>(key: K): { data: NonNullable<Snapshot[K]> | null; loading: boolean; error: string | null } {
+  const { snapshot, errors, loadedAt } = useOps()
+  const data = snapshot[key] as NonNullable<Snapshot[K]> | null
+  return { data, loading: loadedAt === null && !errors[key], error: errors[key] ? `Could not load ${String(key)}: ${errors[key]}` : null }
+}
+
+export function SimTag({ simulated }: { simulated: boolean }) {
+  return simulated
+    ? <span className="ops-tag ops-tag-sim" title="Simulated record: not a real emergency"><FlaskConical size={11} aria-hidden="true" /> SIMULATED</span>
+    : <span className="ops-tag ops-tag-real">REAL</span>
+}
+
+export function PriorityTag({ priority }: { priority: string | null | undefined }) {
+  if (!priority) return <span className="ops-tag">unassessed</span>
+  return <span className={`ops-tag ops-pri ops-pri-${priority}`}>{priority.toUpperCase()}</span>
+}
+
+export function StatusTag({ status }: { status: string }) {
+  return <span className={`ops-tag ops-status ops-status-${status}`}>{status.replace(/_/g, ' ')}</span>
+}
+
+export function ActionStatusTag({ status }: { status: string }) {
+  const s = actionStatus(status)
+  return <span className={`ops-tag ops-phase-${s.phase}`}>{s.label}</span>
+}
+
+export function Age({ at }: { at: string | null | undefined }) {
+  const { now } = useOps()
+  if (!at) return <span className="ops-muted">—</span>
+  return <time dateTime={at} title={new Date(at).toLocaleString()}>{ageLabel(at, now)}</time>
+}
+
+export function Kpi({ label, value, tone = 'neutral', to, hint }: { label: string; value: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad'; to?: string; hint?: string }) {
+  const body = (
+    <>
+      <span className="ops-kpi-value">{value}</span>
+      <span className="ops-kpi-label">{label}</span>
+      {hint && <span className="ops-kpi-hint">{hint}</span>}
+    </>
+  )
+  return to
+    ? <Link to={to} className={`ops-kpi ops-kpi-${tone}`}>{body}</Link>
+    : <div className={`ops-kpi ops-kpi-${tone}`}>{body}</div>
+}
+
+export function Filter<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
+  return (
+    <label className="ops-filter">
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** Link to an incident, keeping the current data scope. */
+export function IncidentLink({ id, children }: { id: string; children?: ReactNode }) {
+  const { scope } = useOps()
+  return <Link className="ops-link" to={`/ops/incidents/${encodeURIComponent(id)}${scope === 'all' ? '' : `?scope=${scope}`}`}>{children ?? id}</Link>
+}
+
+/** A text prompt followed by a confirm button: every consequential human action carries a reason. */
+export function ReasonAction({
+  label, placeholder = 'Reason (recorded in the audit trail)', confirmLabel, tone = 'primary', disabled, onSubmit, children,
+}: {
+  label: string
+  placeholder?: string
+  confirmLabel?: string
+  tone?: 'primary' | 'danger' | 'neutral'
+  disabled?: boolean
+  onSubmit: (reason: string) => Promise<string | null>
+  children?: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+  if (!open) {
+    return <button type="button" className={`ops-btn ops-btn-${tone}`} disabled={disabled} onClick={() => setOpen(true)}>{label}</button>
+  }
+  return (
+    <form
+      className="ops-reason"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        setPending(true)
+        setError(null)
+        const failure = await onSubmit(reason)
+        setPending(false)
+        if (failure) setError(failure)
+        else { setOpen(false); setReason('') }
+      }}
+    >
+      {children}
+      <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} rows={2} required aria-label={placeholder} />
+      <div className="ops-reason-buttons">
+        <button type="submit" className={`ops-btn ops-btn-${tone}`} disabled={pending || !reason.trim()}>{pending ? 'Working…' : confirmLabel ?? label}</button>
+        <button type="button" className="ops-btn ops-btn-ghost" onClick={() => { setOpen(false); setError(null) }}>Cancel</button>
+      </div>
+      {error && <p className="ops-state ops-state-error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
+const GUARD_ICON = { pass: '✓', fail: '✕', uncertain: '?' } as const
+
+/** An agent proposal awaiting a person. Approval runs the same authorised core function. */
+export function DecisionCard({ action, incidentId }: { action: ActionRow; incidentId?: string | null }) {
+  const { run, now } = useOps()
+  const pending = isPendingDecision(action)
+  const guards = action.guard_results ?? []
+  return (
+    <article className={`ops-decision ${pending ? 'ops-decision-open' : ''}`}>
+      <header>
+        <strong>{action.agent}</strong>
+        <code>{action.action_type}</code>
+        <SimTag simulated={action.simulated} />
+        <ActionStatusTag status={action.status} />
+        <span className="ops-muted">{ageLabel(action.created_at, now)}</span>
+      </header>
+      <p className="ops-decision-target">
+        Target <code>{action.target_id}</code>
+        {incidentId && <> · incident <IncidentLink id={incidentId} /></>}
+      </p>
+      {action.rationale && <p>{action.rationale}</p>}
+      {guards.length > 0 && (
+        <ul className="ops-guards" aria-label="Guard results">
+          {guards.map((g, i) => (
+            <li key={`${g.guard}-${i}`} className={`ops-guard-${g.result}`} title={g.detail ? JSON.stringify(g.detail) : undefined}>
+              <span aria-hidden="true">{GUARD_ICON[g.result] ?? '·'}</span> {g.guard} <span className="ops-muted">({g.result})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {action.decision_reason && <p className="ops-muted">Decision: {action.decision_reason}</p>}
+      {action.error?.code && action.status === 'failed' && <p className="ops-state-error">Failed: {action.error.message ?? action.error.code}</p>}
+      {pending && (
+        <div className="ops-decision-buttons">
+          <ReasonAction label="Approve" confirmLabel="Approve and run" placeholder="Why approve? (recorded)" onSubmit={(reason) => run('decide', () => ops.decideAction(action.id, 'approve', reason))} />
+          <ReasonAction label="Reject" tone="danger" placeholder="Why reject? (recorded)" onSubmit={(reason) => run('decide', () => ops.decideAction(action.id, 'reject', reason))} />
+        </div>
+      )}
+    </article>
+  )
+}
+
+export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn'; children: ReactNode }) {
+  return (
+    <p className={`ops-notice ops-notice-${tone}`}>
+      {tone === 'warn' ? <AlertTriangle size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />} {children}
+    </p>
+  )
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="ops-state"><CircleDashed size={14} aria-hidden="true" /> {children}</p>
+}
