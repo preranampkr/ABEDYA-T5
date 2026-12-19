@@ -318,7 +318,7 @@ function MedhaPage() {
       }
     } catch (loadError) {
       if (!active || active()) {
-        setError(loadError instanceof Error ? loadError.message : 'MEDHA incidents could not be loaded.')
+        setError(loadError instanceof Error ? loadError.message : 'TATPAR incidents could not be loaded.')
       }
     } finally {
       if (!active || active()) setLoading(false)
@@ -351,7 +351,7 @@ function MedhaPage() {
           }
         }
       } catch (loadError) {
-        if (active) setError(loadError instanceof Error ? loadError.message : 'MEDHA incidents could not be loaded.')
+        if (active) setError(loadError instanceof Error ? loadError.message : 'TATPAR incidents could not be loaded.')
       } finally {
         if (active) setLoading(false)
       }
@@ -422,12 +422,12 @@ function MedhaPage() {
     try {
       const handoff = await medhaRepository.getSenaHandoff()
       if (!handoff.length) {
-        setReviewError('No verified incidents are currently available for the SENA handoff.')
+        setReviewError('No verified incidents are currently available for the RAKSHA handoff.')
         return
       }
       const blob = new Blob([JSON.stringify({
         generatedAt: new Date().toISOString(),
-        source: 'ABHEDYA MEDHA',
+        source: 'ABHEDYA TATPAR',
         note: 'Verified incident data only. This export does not dispatch responders.',
         incidents: handoff,
       }, null, 2)], { type: 'application/json' })
@@ -438,7 +438,7 @@ function MedhaPage() {
       link.click()
       URL.revokeObjectURL(url)
     } catch (exportError) {
-      setReviewError(exportError instanceof Error ? exportError.message : 'SENA handoff could not be prepared.')
+      setReviewError(exportError instanceof Error ? exportError.message : 'RAKSHA handoff could not be prepared.')
     } finally {
       setBusy(false)
     }
@@ -452,9 +452,9 @@ function MedhaPage() {
   return (
     <DashboardLayout
       role="helper"
-      title="MEDHA"
+      title="TATPAR"
       description="Incident intelligence for SANKET report review and verified response handoff."
-      eyebrow="HELPER MODULE / MEDHA"
+      eyebrow="HELPER MODULE / TATPAR"
       wide
     >
       <main className="medha-workspace">
@@ -462,7 +462,7 @@ function MedhaPage() {
           <div>
             <p className="eyebrow">INCIDENT INTELLIGENCE / Udupi District</p>
             <h2>Reported incidents</h2>
-            <p>Source records remain in SANKET. MEDHA provides review, explainable prioritisation and duplicate flags.</p>
+            <p>Source records remain in SANKET. TATPAR provides review, explainable prioritisation and duplicate flags.</p>
           </div>
           <div className="medha-topbar-actions">
             {demonstrationCount > 0 && <span className="medha-data-badge">INCLUDES {demonstrationCount} DEMO REPORTS</span>}
@@ -470,7 +470,7 @@ function MedhaPage() {
               <RefreshCw size={14} aria-hidden="true" /> Refresh
             </Button>
             <Button className="button button-primary button-small" size="sm" onClick={() => void exportSenaHandoff()} disabled={busy}>
-              <ArrowDownToLine size={14} aria-hidden="true" /> SENA handoff
+              <ArrowDownToLine size={14} aria-hidden="true" /> RAKSHA handoff
             </Button>
           </div>
         </header>
@@ -496,7 +496,7 @@ function MedhaPage() {
                   <h2>Incident locations</h2>
                   <span>{filteredIncidents.length} matching reports · {reportsWithoutCoordinates} without coordinates</span>
                 </div>
-                <span className="medha-boundary-note">{boundary ? 'Udupi district reference boundary · DRISHTI dataset' : 'Loading DRISHTI district reference boundary'}</span>
+                <span className="medha-boundary-note">{boundary ? 'Udupi district reference boundary · NIRIKSHA dataset' : 'Loading NIRIKSHA district reference boundary'}</span>
               </div>
 
               <div className="medha-filters" aria-label="Incident filters">
@@ -556,7 +556,7 @@ function MedhaPage() {
               <section className="medha-analysis-panel">
                 <h3>Unresolved trend</h3>
                 <p className="medha-analysis-number">{unresolvedCount}<span> of {incidents.length} reports not resolved or closed</span></p>
-                <p className="medha-muted">Counts follow current SANKET status values; MEDHA does not change response status.</p>
+                <p className="medha-muted">Counts follow current SANKET status values; TATPAR does not change response status.</p>
               </section>
               <section className="medha-analysis-panel medha-recent-panel">
                 <h3>Recent report and review activity</h3>
@@ -693,7 +693,7 @@ function MedhaPage() {
                   {selectedIncident ? <ReviewActivity incident={selectedIncident} /> : <p className="medha-muted">Select a report to view its history.</p>}
                 </section>
                 <section className="medha-analysis-panel medha-handoff-note">
-                  <h3><UsersRound size={15} aria-hidden="true" /> SENA response handoff</h3>
+                  <h3><UsersRound size={15} aria-hidden="true" /> RAKSHA response handoff</h3>
                   <p>Only human-verified source incidents are included. Report IDs and SANKET status history are preserved. Export does not dispatch responders.</p>
                   <Button type="button" size="sm" variant="outline" className="button button-outline" disabled={busy} onClick={() => void exportSenaHandoff()}>
                     <ArrowDownToLine size={14} aria-hidden="true" /> Export verified incidents

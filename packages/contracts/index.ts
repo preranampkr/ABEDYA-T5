@@ -1,0 +1,175 @@
+// ABHEDYA agent contracts: the four agents, the events they consume, the actions
+// they may propose, and validation of every proposal before it reaches the
+// executor. Shared by the worker, the API and the UI. The database enforces the
+// same rules again (execution_policies, guards, core functions).
+
+export const AGENT_NAMES = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'] as const
+export type AgentName = (typeof AGENT_NAMES)[number]
+
+export interface AgentDefinition {
+  name: AgentName
+  nativeName: string
+  title: string
+  responsibility: string
+  consumes: EventType[]
+  proposes: ActionType[]
+}
+
+export const EVENT_TYPES = [
+  'observation.recorded',
+  'risk.assessed',
+  'incident.reported',
+  'incident.assessed',
+  'incident.verified',
+  'dispatch.committed',
+  'dispatch.stage_changed',
+  'dispatch.resolved',
+  'dispatch.reassigned',
+  'action.awaiting_approval',
+  'action.escalated',
+  'task.dead',
+] as const
+export type EventType = (typeof EVENT_TYPES)[number]
+
+export const ACTION_TYPES = [
+  'niriksha.record_risk',
+  'tatpar.assess_incident',
+  'tatpar.verify_incident',
+  'raksha.dispatch_unit',
+  'sandesh.citizen_update',
+  'sandesh.public_alert',
+] as const
+export type ActionType = (typeof ACTION_TYPES)[number]
+
+export const EXECUTION_MODES = ['shadow', 'supervised', 'automatic', 'escalation'] as const
+export type ExecutionMode = (typeof EXECUTION_MODES)[number]
+
+export const ACTION_STATUSES = [
+  'shadowed',
+  'awaiting_approval',
+  'escalated',
+  'executed',
+  'failed',
+  'rejected',
+  'cancelled',
+] as const
+export type ActionStatus = (typeof ACTION_STATUSES)[number]
+
+export const AGENTS: Record<AgentName, AgentDefinition> = {
+  NIRIKSHA: {
+    name: 'NIRIKSHA',
+    nativeName: 'निरीक्षा',
+    title: 'Incident Intelligence',
+    responsibility: 'Monitors environmental data and generates risk events.',
+    consumes: ['observation.recorded'],
+    proposes: ['niriksha.record_risk'],
+  },
+  TATPAR: {
+    name: 'TATPAR',
+    nativeName: 'तत्पर',
+    title: 'Triage and Assessment',
+    responsibility: 'Computes authoritative incident priority and verifies assessed incidents.',
+    consumes: ['incident.reported', 'incident.assessed'],
+    proposes: ['tatpar.assess_incident', 'tatpar.verify_incident'],
+  },
+  RAKSHA: {
+    name: 'RAKSHA',
+    nativeName: 'रक्षा',
+    title: 'Resource Allocation and Dispatch',
+    responsibility: 'Matches available response units to verified incidents and commits dispatches.',
+    consumes: ['incident.verified'],
+    proposes: ['raksha.dispatch_unit'],
+  },
+  SANDESH: {
+    name: 'SANDESH',
+    nativeName: 'संदेश',
+    title: 'Communication and Alerts',
+    responsibility: 'Publishes citizen updates and public alerts built only from verified system facts.',
+    consumes: ['incident.assessed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'risk.assessed'],
+    proposes: ['sandesh.citizen_update', 'sandesh.public_alert'],
+  },
+}
+
+export interface AgentEvent {
+  id: number
+  type: EventType
+  aggregateType: string
+  aggregateId: string
+  payload: Record<string, unknown>
+  simulationRunId: string | null
+  createdAt: string
+}
+
+export interface ClaimedTask {
+  taskId: number
+  agent: AgentName
+  attempt: number
+  maxAttempts: number
+  correlationId: string
+  event: AgentEvent
+}
+
+export interface ProposedAction {
+  actionType: ActionType
+  targetId: string
+  args: Record<string, unknown>
+  rationale: string
+  idempotencyKey: string
+}
+
+export interface ProposalResult {
+  ok: boolean
+  duplicate?: boolean
+  actionId?: string
+  status?: ActionStatus
+  mode?: ExecutionMode
+  code?: string
+  message?: string
+  result?: Record<string, unknown> | null
+  error?: { code?: string; message?: string } | null
+}
+
+export const RISK_LEVELS = ['low', 'moderate', 'high', 'severe'] as const
+export type RiskLevel = (typeof RISK_LEVELS)[number]
+export const PRIORITIES = ['critical', 'high', 'medium', 'low'] as const
+
+function isString(value: unknown, max = 2000): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= max
+}
+
+/** Validates an agent's proposal against its contract. Returns a list of problems (empty when valid). */
+export function validateProposal(agent: AgentName, proposal: ProposedAction): string[] {
+  const problems: string[] = []
+  const args = proposal.args ?? {}
+  if (!ACTION_TYPES.includes(proposal.actionType)) problems.push(`unknown action type ${String(proposal.actionType)}`)
+  if (!AGENTS[agent].proposes.includes(proposal.actionType)) problems.push(`${agent} may not propose ${proposal.actionType}`)
+  if (!isString(proposal.targetId, 200)) problems.push('targetId is required')
+  if (!isString(proposal.idempotencyKey, 300)) problems.push('idempotencyKey is required')
+  if (typeof proposal.rationale !== 'string' || proposal.rationale.length > 2000) problems.push('rationale must be text')
+
+  switch (proposal.actionType) {
+    case 'niriksha.record_risk':
+      if (!RISK_LEVELS.includes(args.level as RiskLevel)) problems.push('level must be low, moderate, high or severe')
+      if (!Number.isInteger(args.score) || (args.score as number) < 0 || (args.score as number) > 100) problems.push('score must be 0-100')
+      if (!Array.isArray(args.reasons)) problems.push('reasons must be a list')
+      break
+    case 'tatpar.assess_incident':
+      break
+    case 'tatpar.verify_incident':
+      if (!isString(args.note, 1000)) problems.push('note is required')
+      break
+    case 'raksha.dispatch_unit':
+      if (args.unitId !== null && !isString(args.unitId, 200)) problems.push('unitId must be a unit id or null')
+      if (!PRIORITIES.includes(args.priority as (typeof PRIORITIES)[number])) problems.push('priority is invalid')
+      if (!isString(args.missionBrief, 2000)) problems.push('missionBrief is required')
+      if (!Array.isArray(args.requiredCapabilities)) problems.push('requiredCapabilities must be a list')
+      break
+    case 'sandesh.citizen_update':
+    case 'sandesh.public_alert':
+      if (!isString(args.body, 600)) problems.push('body is required (max 600 characters)')
+      if (!Array.isArray(args.factRefs) || args.factRefs.length === 0) problems.push('factRefs must list the source events')
+      if (args.composedBy !== 'template' && args.composedBy !== 'llm') problems.push('composedBy must be template or llm')
+      break
+  }
+  return problems
+}

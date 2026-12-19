@@ -1,11 +1,11 @@
-import { Brain, Eye, HeartHandshake, Radio, Users } from 'lucide-react'
+import { Bot, Brain, Eye, HeartHandshake, Radio, Users } from 'lucide-react'
 import type { ModuleDefinition, WorkspaceRole } from '../types/domain'
 
 export const modulesByRole: Record<WorkspaceRole, ModuleDefinition[]> = {
   victim: [
     {
       id: 'drishti',
-      name: 'DRISHTI',
+      name: 'NIRIKSHA',
       summary: 'Weather, flood situation, official alerts and preparedness.',
       purpose: 'A place for verified environmental information and practical preparedness guidance.',
       path: '/victim/drishti',
@@ -31,9 +31,9 @@ export const modulesByRole: Record<WorkspaceRole, ModuleDefinition[]> = {
   helper: [
     {
       id: 'drishti',
-      name: 'DRISHTI',
-      summary: 'Environmental information and situation monitoring.',
-      purpose: 'A future view of environmental context and verified situation information.',
+      name: 'NIRIKSHA',
+      summary: 'Incident intelligence: environmental monitoring and risk events.',
+      purpose: 'NIRIKSHA (निरीक्षा, formerly DRISHTI) monitors environmental data and raises risk events for the other agents.',
       path: '/helper/drishti',
       icon: Eye,
     },
@@ -47,19 +47,27 @@ export const modulesByRole: Record<WorkspaceRole, ModuleDefinition[]> = {
     },
     {
       id: 'medha',
-      name: 'MEDHA',
-      summary: 'Incident analysis, geographic clustering and duplicate detection.',
-      purpose: 'Review SANKET incidents, compare possible duplicates, and prepare verified reports for response coordination.',
+      name: 'TATPAR',
+      summary: 'Triage and assessment: priority, clustering and duplicate detection.',
+      purpose: 'TATPAR (तत्पर, formerly MEDHA). Review SANKET incidents, compare possible duplicates, and prepare verified reports for response coordination.',
       path: '/helper/medha',
       icon: Brain,
     },
     {
       id: 'sena',
-      name: 'SENA',
-      summary: 'Incident review and response coordination.',
-      purpose: 'Authoritative dispatch, team mobilization, and field operation coordination for verified incidents.',
+      name: 'RAKSHA',
+      summary: 'Resource allocation and dispatch.',
+      purpose: 'RAKSHA (रक्षा, formerly SENA). Authoritative dispatch, team mobilization, and field operation coordination for verified incidents.',
       path: '/helper/sena',
       icon: Users,
+    },
+    {
+      id: 'agents',
+      name: 'ORCHESTRATOR',
+      summary: 'Autonomous agents, execution policies, approvals and simulations.',
+      purpose: 'Supervise NIRIKSHA, TATPAR, RAKSHA and SANDESH: decisions awaiting approval, escalations, overrides and simulated scenarios.',
+      path: '/helper/agents',
+      icon: Bot,
     },
     {
       id: 'punarjeev',

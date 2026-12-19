@@ -32,6 +32,7 @@ export const router = createBrowserRouter([
   { path: '/helper/sanket', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="sanket" /></RequireRole> },
   { path: '/helper/medha', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="medha" /></RequireRole> },
   { path: '/helper/sena', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="sena" /></RequireRole> },
+  { path: '/helper/agents', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="agents" /></RequireRole> },
   { path: '/helper/punarjeev', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="punarjeev" /></RequireRole> },
   { path: '/admin/users', element: <RequireRole role="admin"><AdminUsersPage /></RequireRole> },
   { path: '*', element: <NotFoundPage /> },
