@@ -74,6 +74,27 @@ Migration `20261219000100_sena_sanket_lifecycle_sync.sql` makes the SANKET repor
 - A verified incident plus a committed SENA order is treated as sufficient authority for these steps, so the dispatcher does not have to be the report's assigned helper, unlike `transition_sanket_report`.
 - Any failure rolls back the order, the unit and the report together.
 
+## RPC-only writes
+
+Migration `20261220000100_sena_rpc_only_writes.sql` closes the last direct-write paths. `authenticated` keeps SELECT on `sena_response_units` and `sena_dispatch_orders` but loses UPDATE. The policies `sena_units_helper_write`, `sena_dispatches_helper_update` and the unused `sena_dispatches_helper_insert` are dropped.
+
+Every SENA state change now goes through a locked, audited RPC:
+
+- `sena_update_dispatch_stage(p_incident_id, p_stage, p_note default null, p_expected_order_id default null)`:
+  - Accepts `pending_dispatch`, `dispatched`, `en_route`, `on_scene` and `operation_underway`.
+  - Appends a field-log entry and writes audit `sena_dispatch_stage_changed`.
+  - Backward moves are still allowed, as before.
+- `sena_append_field_log(p_incident_id, p_text, p_expected_order_id default null)`:
+  - Appends under a row lock, so concurrent entries are not lost.
+  - Writes audit `sena_field_log_added`.
+
+Both RPCs:
+
+- refuse resolved orders with `order_closed` and stale ids with `stale_order`;
+- use the caller's profile name as the author, ignoring the client's `by` / `updatedBy` labels.
+
+`PATCH /api/sena` (non-resolved stages) and `POST { action: "log" }` call them; request and response shapes are unchanged.
+
 ## Error codes and HTTP responses
 
 `/api/sena` returns errors as `{ "error": "<message>", "code": "<code>", "details": { … } }`.
@@ -87,7 +108,7 @@ Migration `20261219000100_sena_sanket_lifecycle_sync.sql` makes the SANKET repor
 | `forbidden` | 403 | Not an active helper or admin, or database permission denied |
 | `incident_not_found` | 404 | No user-submitted report with that id |
 | `unit_not_found` | 404 | No response unit with that id |
-| `no_active_dispatch` | 404 / 409 | Field log or stage update (404), or reassignment (409), with no current order |
+| `no_active_dispatch` | 409 | Stage update, field log, resolve or reassignment with no current order |
 | `incident_not_eligible` | 409 | Unverified, resolved or closed incident |
 | `incident_already_dispatched` | 409 | Incident already has an active order; use a reassignment |
 | `unit_unavailable` | 409 | Unit deployed, resting, or claimed by a concurrent request |

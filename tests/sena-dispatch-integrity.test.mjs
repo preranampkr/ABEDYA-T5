@@ -474,3 +474,55 @@ test('a failure while resolving rolls back the order, unit and report', async ()
   const [report] = await t.query('select status from public.sanket_reports where id = $1', [incident])
   assert.equal(report.status, 'in_progress')
 })
+
+test('helpers can no longer update SENA units or orders directly', async () => {
+  const incident = await verifiedIncident()
+  const unitId = await t.createUnit()
+  const { data } = await commit(helper, incident, unitId)
+  for (const sql of [
+    [`update public.sena_response_units set status = 'available' where id = $1`, [unitId]],
+    [`update public.sena_dispatch_orders set status = 'en_route' where id = $1`, [data.order.id]],
+  ]) {
+    await assert.rejects(
+      t.asRole('authenticated', helper, (tx) => tx.query(sql[0], sql[1])),
+      /permission denied/,
+    )
+  }
+  assert.deepEqual(await unit(unitId), { status: 'deployed', assigned_incident_id: incident })
+  const policies = await t.query(
+    `select policyname from pg_policies where tablename in ('sena_response_units', 'sena_dispatch_orders') order by 1`,
+  )
+  assert.deepEqual(policies.map((p) => p.policyname), ['sena_dispatches_helper_read', 'sena_units_helper_read'])
+})
+
+test('stage changes are locked, audited, validated and refuse stale or closed orders', async () => {
+  const incident = await verifiedIncident()
+  const { data } = await commit(helper, incident, await t.createUnit())
+  const stage = (args) => t.rpc(helper, 'sena_update_dispatch_stage', { p_incident_id: incident, ...args })
+
+  const ok = await stage({ p_stage: 'on_scene', p_note: 'Team on site', p_expected_order_id: data.order.id })
+  assert.equal(ok.data.ok, true)
+  assert.equal(ok.data.order.status, 'on_scene')
+  assert.equal(ok.data.order.field_logs.at(-1).text, 'Team on site')
+  const audit = await t.query(`select changed_fields from public.audit_records where action = 'sena_dispatch_stage_changed' and entity_id = $1`, [data.order.id])
+  assert.deepEqual(audit[0].changed_fields, { incident_id: incident, from: 'dispatched', to: 'on_scene' })
+
+  assert.equal((await stage({ p_stage: 'resolved' })).data.code, 'invalid_input', 'resolve has its own RPC')
+  assert.equal((await stage({ p_stage: 'reassigned' })).data.code, 'invalid_input')
+  assert.equal((await stage({ p_stage: 'en_route', p_expected_order_id: 'DSP-OLD' })).data.code, 'stale_order')
+  assert.equal((await t.rpc(victim, 'sena_update_dispatch_stage', { p_incident_id: incident, p_stage: 'en_route' })).data.code, 'forbidden')
+  assert.equal((await t.rpc(helper, 'sena_update_dispatch_stage', { p_incident_id: await verifiedIncident(), p_stage: 'en_route' })).data.code, 'no_active_dispatch')
+})
+
+test('field logs append without losing concurrent entries', async () => {
+  const incident = await verifiedIncident()
+  const { data } = await commit(helper, incident, await t.createUnit())
+  const results = await Promise.all(
+    ['first', 'second', 'third'].map((text) => t.rpc(helper, 'sena_append_field_log', { p_incident_id: incident, p_text: text })),
+  )
+  assert.ok(results.every((r) => r.data?.ok === true))
+  const [order] = await t.query('select field_logs from public.sena_dispatch_orders where id = $1', [data.order.id])
+  assert.deepEqual(order.field_logs.slice(1).map((e) => e.text).sort(), ['first', 'second', 'third'])
+  assert.equal(new Set(order.field_logs.map((e) => e.id)).size, order.field_logs.length, 'entry ids are unique')
+  assert.equal((await t.rpc(helper, 'sena_append_field_log', { p_incident_id: incident, p_text: '' })).data.code, 'invalid_input')
+})

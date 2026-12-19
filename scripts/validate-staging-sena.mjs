@@ -208,6 +208,8 @@ const direct = await helperA.from('sena_dispatch_orders').insert({
   id: `DSP-DIRECT-${unitSeq}`, incident_id: r2, unit_id: u2, unit_name: 'x', priority: 'high', mission_brief: 'direct', assigned_by: 'x',
 })
 check('rls: helper cannot insert orders directly', Boolean(direct.error), direct.error?.code)
+const directUnit = await helperA.from('sena_response_units').update({ status: 'rest' }).eq('id', u2).select()
+check('rls: helper cannot update units directly', Boolean(directUnit.error) || directUnit.data?.length === 0, directUnit.error?.code ?? 'no rows')
 check('commit: refused calls left unit 2 free', (await unitState(u2)).status === 'available')
 
 // Reassignment

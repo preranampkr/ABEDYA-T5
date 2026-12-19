@@ -187,21 +187,29 @@ test('Supabase errors returned by rpc() are surfaced, not swallowed', async () =
   assert.equal((await call(malformed, 'POST', dispatchBody('SNK-1', 'UNIT-1'))).status, 502)
 })
 
-test('a resolved order cannot be moved back to an earlier stage', async () => {
-  const resolvedRow = {
-    id: 'DSP-DONE', incident_id: 'SNK-1', unit_id: 'UNIT-1', unit_name: 'Unit One', status: 'resolved',
-    priority: 'high', mission_brief: 'x', dispatched_at: 'now', updated_at: 'now', assigned_by: 'Helper Asha',
-    field_logs: [], outcome: null,
-  }
-  const chain = {
-    select: () => chain, eq: () => chain, neq: () => chain, order: () => chain, limit: () => chain,
-    maybeSingle: async () => ({ data: resolvedRow, error: null }),
-    update: () => assert.fail('a resolved order must not be updated'),
-  }
-  const db = { from: () => chain, rpc: async () => assert.fail('rpc must not be called') }
-  const { status, body } = await call(db, 'PATCH', { incidentId: 'SNK-1', status: 'en_route' })
-  assert.equal(status, 409)
-  assert.equal(body.code, 'order_closed')
+test('stage changes and field logs go through their RPCs, and closed orders are refused', async () => {
+  const incident = await verifiedIncident()
+  const unitId = await t.createUnit()
+  const client = t.clientFor(helper)
+  assert.equal((await call(client, 'POST', dispatchBody(incident, unitId))).status, 201)
+
+  const stage = await call(client, 'PATCH', { incidentId: incident, status: 'en_route', note: 'Boats launched', updatedBy: 'Spoofed' })
+  assert.equal(stage.status, 200)
+  assert.equal(stage.body.order.status, 'en_route')
+  assert.equal(stage.body.order.fieldLogs.at(-1).by, 'Helper Asha', 'author comes from the profile')
+
+  const log = await call(client, 'POST', { action: 'log', incidentId: incident, text: 'Water rising at the bridge', by: 'Spoofed' })
+  assert.equal(log.status, 200)
+  assert.equal(log.body.entry.by, 'Helper Asha')
+  assert.equal(log.body.entry.stage, 'en_route')
+
+  assert.equal((await call(client, 'PATCH', { incidentId: incident, status: 'resolved', note: 'Done' })).status, 200)
+  const reopen = await call(client, 'PATCH', { incidentId: incident, status: 'en_route' })
+  assert.equal(reopen.status, 409)
+  assert.equal(reopen.body.code, 'order_closed')
+  const lateLog = await call(client, 'POST', { action: 'log', incidentId: incident, text: 'Late note' })
+  assert.equal(lateLog.status, 409)
+  assert.equal(lateLog.body.code, 'order_closed')
 })
 
 test('dispatch makes no follow-up SANKET calls after the RPC', async () => {

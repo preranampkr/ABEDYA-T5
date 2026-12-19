@@ -61,6 +61,7 @@ interface DispatchRpcResult {
   order?: DbDispatchRow
   previousOrder?: DbDispatchRow
   incidentStatus?: string
+  entry?: Record<string, unknown>
 }
 
 export interface SenaWarning {
@@ -170,7 +171,12 @@ function databaseError(step: string, error: SupabaseErrorLike): SenaRequestError
 
 async function callDispatchRpc(
   auth: AuthenticatedContext,
-  fn: 'sena_commit_assignment' | 'sena_reassign_unit' | 'sena_resolve_dispatch',
+  fn:
+    | 'sena_commit_assignment'
+    | 'sena_reassign_unit'
+    | 'sena_resolve_dispatch'
+    | 'sena_update_dispatch_stage'
+    | 'sena_append_field_log',
   args: Record<string, unknown>,
 ): Promise<DispatchRpcResult> {
   const { data, error } = await auth.db.rpc(fn, args)
@@ -190,19 +196,6 @@ async function callDispatchRpc(
     )
   }
   return result
-}
-
-async function findCurrentOrder(auth: AuthenticatedContext, incidentId: string): Promise<DbDispatchRow | null> {
-  const { data, error } = await auth.db
-    .from('sena_dispatch_orders')
-    .select('*')
-    .eq('incident_id', incidentId)
-    .neq('status', 'reassigned')
-    .order('dispatched_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (error) throw databaseError('dispatch lookup', error as SupabaseErrorLike)
-  return (data as DbDispatchRow | null) ?? null
 }
 
 function requiredString(body: Record<string, unknown>, key: string): string {
@@ -229,27 +222,17 @@ async function handleGet(auth: AuthenticatedContext, res: ServerResponse) {
 async function handleLog(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
   const incidentId = requiredString(body, 'incidentId')
   const text = requiredString(body, 'text')
-  const by = requiredString(body, 'by') || auth.displayName
   if (!incidentId || !text) {
     throw new SenaRequestError(400, 'invalid_input', 'incidentId and text are required to append a field log.')
   }
 
-  const row = await findCurrentOrder(auth, incidentId)
-  if (!row) throw new SenaRequestError(404, 'no_active_dispatch', `No dispatch order found for ${incidentId}.`)
-
-  const nextEntry = {
-    id: `${row.id}-log-${(row.field_logs?.length ?? 0) + 1}`,
-    at: new Date().toISOString(),
-    by,
-    text,
-    stage: row.status,
-  }
-  const { error } = await auth.db
-    .from('sena_dispatch_orders')
-    .update({ field_logs: [...(row.field_logs ?? []), nextEntry], updated_at: nextEntry.at })
-    .eq('id', row.id)
-  if (error) throw databaseError('field log update', error as SupabaseErrorLike)
-  sendJson(res, 200, { entry: nextEntry })
+  // Appended under a row lock by the RPC; the author is the caller's profile name.
+  const result = await callDispatchRpc(auth, 'sena_append_field_log', {
+    p_incident_id: incidentId,
+    p_text: text,
+    p_expected_order_id: requiredString(body, 'expectedOrderId') || null,
+  })
+  sendJson(res, 200, { entry: result.entry })
 }
 
 async function handleDispatch(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
@@ -305,7 +288,6 @@ async function handleStage(auth: AuthenticatedContext, body: Record<string, unkn
   const incidentId = requiredString(body, 'incidentId')
   const status = requiredString(body, 'status')
   const note = requiredString(body, 'note')
-  const updatedBy = requiredString(body, 'updatedBy') || auth.displayName
   const outcomeInput =
     body.outcome && typeof body.outcome === 'object' ? (body.outcome as Record<string, unknown>) : null
 
@@ -332,42 +314,13 @@ async function handleStage(auth: AuthenticatedContext, body: Record<string, unkn
     return
   }
 
-  const row = await findCurrentOrder(auth, incidentId)
-  if (!row) throw new SenaRequestError(404, 'no_active_dispatch', `No dispatch found for incident ${incidentId}.`)
-  if (row.status === 'resolved') {
-    throw new SenaRequestError(409, 'order_closed', `Dispatch order ${row.id} is resolved and cannot change stage.`, {
-      orderId: row.id,
-    })
-  }
-
-  const now = new Date().toISOString()
-  const logEntry = {
-    id: `${row.id}-log-${(row.field_logs?.length ?? 0) + 1}`,
-    at: now,
-    by: updatedBy,
-    text: note || `Stage transitioned to ${status}`,
-    stage: status,
-  }
-
-  const { data: updated, error: updateErr } = await auth.db
-    .from('sena_dispatch_orders')
-    .update({
-      status,
-      updated_at: now,
-      field_logs: [...(row.field_logs ?? []), logEntry],
-    })
-    .eq('id', row.id)
-    .not('status', 'in', '(resolved,reassigned)')
-    .select()
-    .maybeSingle()
-  if (updateErr) throw databaseError('stage update', updateErr as SupabaseErrorLike)
-  if (!updated) {
-    throw new SenaRequestError(409, 'stale_order', 'The dispatch order changed while it was being updated. Reload and retry.', {
-      orderId: row.id,
-    })
-  }
-
-  sendJson(res, 200, { order: mapDispatch(updated as DbDispatchRow), warnings: [] as SenaWarning[] })
+  const result = await callDispatchRpc(auth, 'sena_update_dispatch_stage', {
+    p_incident_id: incidentId,
+    p_stage: status,
+    p_note: note || null,
+    p_expected_order_id: requiredString(body, 'expectedOrderId') || null,
+  })
+  sendJson(res, 200, { order: mapDispatch(result.order as DbDispatchRow), warnings: [] as SenaWarning[] })
 }
 
 export function createSenaHandler(authenticate: SenaAuthenticator = authenticateRequest) {
