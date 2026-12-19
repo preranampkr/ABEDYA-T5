@@ -10,11 +10,11 @@ import './ops.css'
 
 const NAV = [
   { to: '/ops', label: 'Command Centre', icon: LayoutDashboard, end: true },
-  { to: '/ops/niriksha', label: 'NIRIKSHA', sub: 'Incident intelligence', icon: Eye },
-  { to: '/ops/tatpar', label: 'TATPAR', sub: 'Assessment', icon: Brain },
-  { to: '/ops/raksha', label: 'RAKSHA', sub: 'Resource allocation', icon: Users },
-  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Communication', icon: Radio },
-  { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Autonomous operations', icon: Bot },
+  { to: '/ops/niriksha', label: 'NIRIKSHA', sub: 'Incoming reports', icon: Eye },
+  { to: '/ops/tatpar', label: 'TATPAR', sub: 'Incident severity', icon: Brain },
+  { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
+  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Alerts and advisories', icon: Radio },
+  { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Automation and approvals', icon: Bot },
 ]
 
 function Freshness() {

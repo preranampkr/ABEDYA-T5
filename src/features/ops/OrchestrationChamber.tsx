@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useOps } from './OpsContext'
-import { AGENT_IDENTITY } from './identity'
+import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { chamberState, type ChamberAgent, type ChamberState, type ChamberTraffic } from './model'
 import { ActionStatusTag, Age, SimTag } from './ui'
 import SpotlightCard from './vendor/react-bits/SpotlightCard'
@@ -127,7 +127,7 @@ export default function OrchestrationChamber() {
                 onSelect={() => setSelected({ kind: 'link', agent: a.agent })} />
             ))}
 
-            <g className="ops-chamber-core" role="button" tabIndex={0} aria-label={`Orchestrator: ${live ? 'worker running' : 'worker not running'}. Show orchestration details.`}
+            <g className="ops-chamber-core" role="button" tabIndex={0} aria-label={`Orchestrator: ${live ? 'connected' : 'not connected'}. Show details.`}
               onClick={() => setSelected({ kind: 'core' })} onKeyDown={onActivate(() => setSelected({ kind: 'core' }))}>
               <circle className="ops-chamber-core-hit" cx={CORE.x} cy={CORE.y + 30} r={CORE.r + 50} />
               <ellipse cx={CORE.x} cy={FLOOR_Y + 40} rx="120" ry="22" fill="url(#ch-halo)" />
@@ -141,7 +141,7 @@ export default function OrchestrationChamber() {
               </g>
               {selected.kind === 'core' && <circle className="ops-chamber-selected" cx={CORE.x} cy={CORE.y} r={CORE.r + 12} />}
               <text x={CORE.x} y={CORE.y + CORE.r + 44} className="ops-chamber-core-title">ORCHESTRATOR</text>
-              <text x={CORE.x} y={CORE.y + CORE.r + 64} className="ops-chamber-core-sub">{loading ? 'Loading…' : live ? 'Worker running' : 'Worker not running'}</text>
+              <text x={CORE.x} y={CORE.y + CORE.r + 64} className="ops-chamber-core-sub">{loading ? 'Loading…' : live ? 'Connected' : 'Not connected'}</text>
               {state.totals.gates > 0 && <text x={CORE.x} y={CORE.y + CORE.r + 84} className="ops-chamber-core-gate">{state.totals.gates} held for a person</text>}
             </g>
           </svg>
@@ -152,10 +152,9 @@ export default function OrchestrationChamber() {
           ))}
 
           <p className="ops-chamber-legend">
-            <span><i className="ops-chamber-key ops-chamber-key-flow" /> light: a task or action recorded in the last {state.windowMinutes} min</span>
-            <span><i className="ops-chamber-key ops-chamber-key-gate" /> held for human approval</span>
+            <span><i className="ops-chamber-key ops-chamber-key-flow" /> moving light: work done in the last {state.windowMinutes} minutes</span>
+            <span><i className="ops-chamber-key ops-chamber-key-gate" /> paused: waiting for a person to approve</span>
             <span><i className="ops-chamber-key ops-chamber-key-sim" /> simulated</span>
-            <span>Glass sheen and orbit are decorative</span>
           </p>
         </div>
 
@@ -216,12 +215,13 @@ function AgentPod({ agent: a, now, selected, onSelect }: { agent: ChamberAgent; 
       </span>
       <span className="ops-chamber-state"><i aria-hidden="true" />{a.stateLabel}</span>
       <span className="ops-chamber-node-role">{role}</span>
-      <span className="ops-chamber-node-task">{a.currentTask ?? (a.state === 'idle' ? 'No task in progress' : a.state === 'disabled' ? 'Not accepting work' : 'No work queued')}</span>
+      <span className="ops-chamber-node-task">{a.currentTask ?? (a.state === 'idle' ? 'Nothing to do right now' : a.state === 'disabled' ? 'Not accepting work' : 'Nothing waiting')}</span>
       <span className="ops-chamber-node-counts">
-        <span title="Waiting tasks">{a.pending} queued</span>
-        <span title="Running tasks">{a.running} running</span>
-        {a.dead > 0 && <span className="is-bad" title="Tasks that exhausted their retries">{a.dead} dead</span>}
-        {a.gates.length > 0 && <span className="is-gate" title="Proposals held for a person">{a.gates.length} held</span>}
+        {a.running > 0 && <span title={`${a.running} running task(s)`}>{a.running} in progress</span>}
+        {a.pending > 0 && <span title={`${a.pending} queued task(s)`}>{a.pending} waiting</span>}
+        {a.dead > 0 && <span className="is-bad" title={`${a.dead} dead task(s): retries exhausted`}>{a.dead} failed</span>}
+        {a.gates.length > 0 && <span className="is-gate" title="Proposals held at the approval gate">{a.gates.length} need approval</span>}
+        {a.running + a.pending + a.dead + a.gates.length === 0 && <span>All clear</span>}
       </span>
     </button>
   )
@@ -234,40 +234,40 @@ function ChamberDetail({ state, selected, onSelect, loading }: { state: ChamberS
     return (
       <aside className="ops-chamber-detail" aria-live="polite" data-agent="ORCHESTRATOR" key="core">
         <div>
-          <p className="ops-eyebrow">Orchestrator</p>
-          <h2>{state.workerRunning ? 'Routing work to the agents' : 'Worker not running'}</h2>
+          <p className="ops-eyebrow">Orchestrator · system connection</p>
+          <h2>{state.workerRunning ? 'Connected and coordinating' : 'Automation is not connected'}</h2>
           <p>
             {state.workerRunning
-              ? 'The worker is sending heartbeats. Events become tasks for the agents; consequential proposals wait at the gates for a person.'
-              : 'No worker is sending heartbeats, so no events are being processed. Queued tasks stay queued and nothing shown here is executing.'}
-            {' '}Last heartbeat <Age at={beat} />.
+              ? 'New reports and changes are passed to the right part automatically. Anything consequential, such as sending a team, waits here for a person to approve.'
+              : 'Nothing is being processed automatically right now. Work that arrives waits until the system reconnects; responders can still act directly on every incident.'}
+            {' '}Last contact <Age at={beat} />.
           </p>
-          <Link className="ops-link" to="/ops/orchestrator">Open the orchestrator →</Link>
+          <Link className="ops-link" to="/ops/orchestrator">Automation and approvals →</Link>
         </div>
         <dl className="ops-chamber-facts">
-          <div><dt>Autonomy cap</dt><dd>{state.cap ?? '—'}</dd></div>
-          <div><dt>Queued</dt><dd>{state.totals.pending}</dd></div>
-          <div><dt>Running</dt><dd>{state.totals.running}</dd></div>
-          <div><dt>Dead</dt><dd className={state.totals.dead ? 'is-bad' : ''}>{state.totals.dead}</dd></div>
-          <div><dt>Held for a person</dt><dd className={state.totals.gates ? 'is-gate' : ''}>{state.totals.gates}</dd></div>
+          <div title="Autonomy cap"><dt>Automation rules</dt><dd>{state.cap ?? '—'}</dd></div>
+          <div title="Queued tasks"><dt>Waiting for action</dt><dd>{state.totals.pending}</dd></div>
+          <div title="Running tasks"><dt>In progress</dt><dd>{state.totals.running}</dd></div>
+          <div title="Dead tasks"><dt>Failed, needs attention</dt><dd className={state.totals.dead ? 'is-bad' : ''}>{state.totals.dead}</dd></div>
+          <div title="Pending decisions"><dt>Waiting for approval</dt><dd className={state.totals.gates ? 'is-gate' : ''}>{state.totals.gates}</dd></div>
         </dl>
         <div>
-          <h3 className="ops-h3">Latest chain of work</h3>
+          <h3 className="ops-h3">Latest activity</h3>
           {state.latestChain ? (
             <>
-              <p className="ops-muted">Actions sharing correlation <code>{state.latestChain.correlationId.slice(0, 8)}</code> {state.latestChain.simulated && <SimTag simulated />}</p>
+              <p className="ops-muted" title={`Correlation ${state.latestChain.correlationId}`}>The most recent sequence of steps, in order {state.latestChain.simulated && <SimTag simulated />}</p>
               <ol className="ops-chamber-chain">
                 {state.latestChain.steps.map((s, i) => (
                   <li key={i} data-agent={s.agent} className={s.pendingGate ? 'is-gate' : ''}>
                     <button type="button" className="ops-link" onClick={() => onSelect({ kind: 'agent', agent: s.agent })}>{s.agent}</button>
-                    <code>{s.label}</code>
+                    <span title={s.label}>{s.label.includes('.') ? actionPhrase(s.label) : s.label}</span>
                     <ActionStatusTag status={s.status} />
                     <span className="ops-muted"><Age at={s.at} /></span>
                   </li>
                 ))}
               </ol>
             </>
-          ) : <p className="ops-muted">No agent actions are recorded yet.</p>}
+          ) : <p className="ops-muted">Nothing has happened yet.</p>}
         </div>
       </aside>
     )
@@ -303,10 +303,10 @@ function ChamberDetail({ state, selected, onSelect, loading }: { state: ChamberS
       </div>
       <div>
         <dl className="ops-chamber-facts">
-          <div><dt>Queued</dt><dd>{a.pending}</dd></div>
-          <div><dt>Running</dt><dd>{a.running}</dd></div>
-          <div><dt>Dead</dt><dd className={a.dead ? 'is-bad' : ''}>{a.dead}</dd></div>
-          <div><dt>Failed actions</dt><dd className={a.failedActions ? 'is-bad' : ''}>{a.failedActions}</dd></div>
+          <div title="Queued tasks"><dt>Waiting</dt><dd>{a.pending}</dd></div>
+          <div title="Running tasks"><dt>In progress</dt><dd>{a.running}</dd></div>
+          <div title="Dead tasks"><dt>Failed tasks</dt><dd className={a.dead ? 'is-bad' : ''}>{a.dead}</dd></div>
+          <div title="Failed actions"><dt>Failed operations</dt><dd className={a.failedActions ? 'is-bad' : ''}>{a.failedActions}</dd></div>
         </dl>
         {a.gates.length > 0 && <GateList agent={a} />}
       </div>
@@ -321,7 +321,7 @@ function ChamberDetail({ state, selected, onSelect, loading }: { state: ChamberS
 function GateList({ agent: a }: { agent: ChamberAgent }) {
   return (
     <>
-      <h3 className="ops-h3">Held for human approval</h3>
+      <h3 className="ops-h3">Waiting for a person to approve</h3>
       <ul className="ops-list ops-list-compact">
         {a.gates.slice(0, 5).map((g) => (
           <li key={g.id} className="ops-row">
@@ -341,7 +341,7 @@ function TrafficList({ traffic, empty }: { traffic: ChamberTraffic[]; empty: str
       {traffic.slice(0, 8).map((t, i) => (
         <li key={i}>
           <div className="ops-row">
-            <span className="ops-tag">{t.direction === 'in' ? 'task' : 'proposal'}</span>
+            <span className="ops-tag">{t.direction === 'in' ? 'work' : 'proposal'}</span>
             <span className="ops-clip">{t.label}</span>
             {t.simulated && <SimTag simulated />}
           </div>

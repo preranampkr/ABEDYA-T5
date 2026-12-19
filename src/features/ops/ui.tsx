@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CircleDashed, FlaskConical, Inbox, Loader2, ShieldCheck } from 'lucide-react'
 import { useOps } from './OpsContext'
-import { AGENT_IDENTITY } from './identity'
+import { actionPhrase, AGENT_IDENTITY } from './identity'
 import { ops } from './data'
 import { actionStatus, ageLabel, isPendingDecision, type ActionRow, type Snapshot } from './model'
 
@@ -156,26 +156,28 @@ export function DecisionCard({ action, incidentId }: { action: ActionRow; incide
   return (
     <article className={`ops-decision ${pending ? 'ops-decision-open' : ''}`}>
       <header>
-        <strong>{action.agent}</strong>
-        <code>{action.action_type}</code>
-        <SimTag simulated={action.simulated} />
+        <strong className="ops-decision-title">{actionPhrase(action.action_type)}</strong>
         <ActionStatusTag status={action.status} />
-        <span className="ops-muted">{ageLabel(action.created_at, now)}</span>
+        {action.simulated && <SimTag simulated />}
       </header>
-      <p className="ops-decision-target">
-        Target <code>{action.target_id}</code>
+      <p className="ops-decision-target" data-agent={action.agent}>
+        Proposed by <span className="ops-decision-agent">{action.agent}</span> · {ageLabel(action.created_at, now)}
         {incidentId && <> · incident <IncidentLink id={incidentId} /></>}
       </p>
       {action.rationale && <p>{action.rationale}</p>}
       {guards.length > 0 && (
-        <ul className="ops-guards" aria-label="Guard results">
+        <ul className="ops-guards" aria-label="Safety checks">
           {guards.map((g, i) => (
             <li key={`${g.guard}-${i}`} className={`ops-guard-${g.result}`} title={g.detail ? JSON.stringify(g.detail) : undefined}>
-              <span aria-hidden="true">{GUARD_ICON[g.result] ?? '·'}</span> {g.guard} <span className="ops-muted">({g.result})</span>
+              <span aria-hidden="true">{GUARD_ICON[g.result] ?? '·'}</span> {g.guard.replace(/_/g, ' ')}{g.result === 'uncertain' ? ' (unclear)' : g.result === 'fail' ? ' (failed)' : ''}
             </li>
           ))}
         </ul>
       )}
+      <details className="ops-tech">
+        <summary>Technical details</summary>
+        <p><code>{action.action_type}</code> · target <code>{action.target_id}</code> · mode {action.resolved_mode} · status <code>{action.status}</code> · id <code>{action.id}</code></p>
+      </details>
       {action.decision_reason && <p className="ops-muted">Decision: {action.decision_reason}</p>}
       {action.error?.code && action.status === 'failed' && <p className="ops-state-error">Failed: {action.error.message ?? action.error.code}</p>}
       {pending && (

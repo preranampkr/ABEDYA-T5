@@ -590,11 +590,11 @@ export interface ChamberState {
 }
 
 const STATE_LABEL: Record<AgentState, string> = {
-  disabled: 'Disabled by an administrator',
-  offline: 'Worker not running',
-  working: 'Processing',
+  disabled: 'Switched off by an administrator',
+  offline: 'Not connected',
+  working: 'Working',
   queued: 'Work waiting',
-  idle: 'Idle',
+  idle: 'Ready',
   attention: 'Needs attention',
 }
 
@@ -628,9 +628,9 @@ export function chamberState(s: Snapshot, now: number, scope: Scope = 'all', win
       return e ? `${eventTitle(e.event_type)} · ${e.aggregate_id}` : `event #${eventId}`
     }
     let currentTask: string | null = null
-    if (running[0]) currentTask = `Processing: ${eventLabel(running[0].event_id)}`
-    else if (pending[0] && state !== 'offline') currentTask = `Next: ${eventLabel(pending[pending.length - 1].event_id)}`
-    else if (pending.length > 0) currentTask = `${pending.length} task${pending.length > 1 ? 's' : ''} waiting for the worker`
+    if (running[0]) currentTask = `Working on: ${eventLabel(running[0].event_id)}`
+    else if (pending[0] && state !== 'offline') currentTask = `Up next: ${eventLabel(pending[pending.length - 1].event_id)}`
+    else if (pending.length > 0) currentTask = `${pending.length} item${pending.length > 1 ? 's' : ''} waiting until the system reconnects`
 
     const traffic: ChamberTraffic[] = [
       ...mine.filter((t) => t.updated_at >= since).map((t) => ({
