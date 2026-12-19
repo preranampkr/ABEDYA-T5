@@ -2,6 +2,7 @@ import { createBrowserRouter } from 'react-router-dom'
 import RequireRole from '../components/RequireRole'
 import {
   AdminUsersPage,
+  AgentsPage,
   AuthPage,
   DashboardPage,
   LandingPage,
@@ -35,5 +36,7 @@ export const router = createBrowserRouter([
   { path: '/helper/agents', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="agents" /></RequireRole> },
   { path: '/helper/punarjeev', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="punarjeev" /></RequireRole> },
   { path: '/admin/users', element: <RequireRole role="admin"><AdminUsersPage /></RequireRole> },
+  // Admins cannot open /helper/* routes, so the orchestrator's admin controls live here.
+  { path: '/admin/agents', element: <RequireRole role="admin"><AgentsPage /></RequireRole> },
   { path: '*', element: <NotFoundPage /> },
 ])

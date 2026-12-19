@@ -4,6 +4,9 @@ import DashboardLayout from '../../components/DashboardLayout'
 import { Button } from '../../components/ui/button'
 import { apiRequest, isBackendConnected } from '../../lib/apiClient'
 import { AGENTS, type AgentName } from '../../../packages/contracts/index.ts'
+
+/** Pipeline order: observe, triage, dispatch, communicate. */
+const AGENT_ORDER: AgentName[] = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH']
 import './agents.css'
 
 interface AgentRow { agent: AgentName; native_name: string; enabled: boolean; last_heartbeat_at: string | null; last_worker: string | null }
@@ -186,7 +189,7 @@ function AgentsPage() {
         </p>
 
         <section className="agents-grid">
-          {(state?.agents ?? []).map((row) => {
+          {[...(state?.agents ?? [])].sort((a, b) => AGENT_ORDER.indexOf(a.agent) - AGENT_ORDER.indexOf(b.agent)).map((row) => {
             const def = AGENTS[row.agent]
             const queue = state?.queue[row.agent] ?? { pending: 0, running: 0, dead: 0 }
             const stale = !row.last_heartbeat_at || now - new Date(row.last_heartbeat_at).getTime() > 60_000
@@ -233,7 +236,7 @@ function AgentsPage() {
                     <td>{timeAgo(a.created_at, now)}</td>
                     <td>{a.agent}</td>
                     <td><code>{a.action_type.split('.')[1]}</code> <SimTag simulated={a.simulated} /></td>
-                    <td>{a.target_id.length > 12 ? `${a.target_id.slice(0, 8)}…` : a.target_id}</td>
+                    <td>{typeof a.args.district === 'string' ? `${a.args.district} district` : a.target_id.length > 12 ? `${a.target_id.slice(0, 8)}…` : a.target_id}</td>
                     <td>{a.resolved_mode}</td>
                     <td className={`agents-result-${a.status}`}>
                       {STATUS_LABEL[a.status] ?? a.status}

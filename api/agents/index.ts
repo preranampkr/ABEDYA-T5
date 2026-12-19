@@ -50,7 +50,7 @@ async function callRpc(db: SupabaseClient, fn: string, args: Record<string, unkn
 
 /** Everything is read through the user's own client, so RLS decides what they can see. */
 async function handleGet(ctx: AuthenticatedContext, req: IncomingMessage, res: ServerResponse) {
-  const limit = Math.min(100, Math.max(10, Number(getQueryUrl(req).searchParams.get('limit')) || 40))
+  const limit = Math.min(100, Math.max(10, Number(getQueryUrl(req).searchParams.get('limit')) || 100))
   const [agents, policies, controls, actions, events, messages, tasks] = await Promise.all([
     ctx.db.from('agent_registry').select('*').order('agent'),
     ctx.db.from('execution_policies').select('*').order('action_type'),
