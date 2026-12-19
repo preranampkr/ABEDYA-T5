@@ -16,7 +16,8 @@ create table auth.users (
   id uuid primary key,
   email text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
-  raw_app_meta_data jsonb not null default '{}'::jsonb
+  raw_app_meta_data jsonb not null default '{}'::jsonb,
+  is_anonymous boolean not null default false
 );
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -101,12 +102,14 @@ function wrap(db, migrations) {
     }
   }
 
-  async function createUser({ role = 'victim', status = 'active', displayName } = {}) {
+  async function createUser({ role = 'victim', status = 'active', displayName, anonymous = false, metadata = {} } = {}) {
     const id = randomUUID()
-    await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)`, [
+    // Supabase anonymous sessions have no email and is_anonymous = true.
+    await db.query(`insert into auth.users (id, email, raw_user_meta_data, is_anonymous) values ($1, $2, $3, $4)`, [
       id,
-      `${id}@example.test`,
-      JSON.stringify(displayName ? { display_name: displayName } : {}),
+      anonymous ? null : `${id}@example.test`,
+      JSON.stringify({ ...(displayName ? { display_name: displayName } : {}), ...metadata }),
+      anonymous,
     ])
     if (role !== 'victim' || status !== 'active') {
       await db.query(`update public.user_profiles set role = $2, account_status = $3 where id = $1`, [id, role, status])
