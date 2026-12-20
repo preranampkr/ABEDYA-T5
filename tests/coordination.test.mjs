@@ -202,3 +202,32 @@ test('7. covered incidents keep their allocation; pending RAKSHA recommendations
   const u = row(p, 'INC-2')
   assert.ok(u.reasons.some((x) => /Not verified yet/.test(x)))
 })
+
+test('what-if comparison: live now against the run, per copied incident, using the same rules', async () => {
+  const { compareWhatIf, whatIfRuns } = await import('../src/features/ops/whatif.ts')
+  const s = world({
+    incidents: [
+      { id: 'INC-1', report: report('SNK-1'), priority: 'high' },
+      { id: 'INC-50', report: report('SNK-50', { summary: '[SIMULATED] Copy of INC-1' }), priority: 'high', run: 'run-w' },
+      { id: 'INC-51', report: report('SNK-51', { summary: '[SIMULATED] What-if: new critical incident', km: 2 }), priority: 'critical', run: 'run-w' },
+    ],
+    units: [unit('U-LIVE', ['water_rescue', 'evacuation']), unit('UNIT-SIM-A', ['water_rescue', 'evacuation'], { run: 'run-w' })],
+    actions: [rakshaAction('w1', 'raksha.dispatch_unit', 'SNK-51', 'awaiting_approval', { simulated: true, simulation_run_id: 'run-w' })],
+  })
+  const run = { id: 'run-w', scenario: 'What-if: new_critical_incident', status: 'running', started_at: T0, notes: { whatif: {
+    kind: 'new_critical_incident', params: {}, copiedAt: T0, units: { 'U-LIVE': 'UNIT-SIM-A' }, reports: { 'SNK-1': 'SNK-50' },
+    incidents: { 'SNK-50': 'INC-1' }, copiedOrders: 0, restedBusyUnits: 0, injected: { reportId: 'SNK-51' } } } }
+  assert.deepEqual(whatIfRuns([run, { id: 'other', scenario: 'x', status: 'running', started_at: T0, notes: {} }]).map((r) => r.id), ['run-w'])
+  const tasks = [{ id: 1, agent: 'RAKSHA', event_id: 1, status: 'pending', attempt: 0, max_attempts: 3, last_error: null, simulation_run_id: 'run-w', created_at: T0, updated_at: T0 }]
+  const c = compareWhatIf(run, buildIncidents(s), s.units, s.actions, tasks)
+  assert.equal(c.before.active, 1, 'before: live only')
+  assert.equal(c.after.active, 2, 'after: the run only')
+  assert.equal(c.before.conflicts.length, 0)
+  assert.equal(c.after.conflicts.find((x) => x.kind === 'same_unit').unit.id, 'UNIT-SIM-A', 'the new incident competes for the only copied unit')
+  const added = c.changes.find((x) => x.injected)
+  assert.equal(added.reportId, 'SNK-51')
+  const copy = c.changes.find((x) => x.liveIncidentId === 'INC-1')
+  assert.deepEqual([copy.before, copy.after], ['ready', 'competing'])
+  assert.equal(c.proposals[0].pending, true)
+  assert.equal(c.waitingTasks, 1)
+})

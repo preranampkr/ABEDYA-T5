@@ -222,7 +222,23 @@ export interface SystemHealth {
   reason: string | null
   agents: Array<{ agent: string; enabled: boolean; lastHeartbeatAt: string | null; lastWorker: string | null; ageSeconds: number | null; state: AgentLiveness }>
 }
-export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null }
+export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null; notes?: { whatif?: WhatIfNotes } | null }
+
+/** simulation_runs.notes.whatif, written by sim_whatif_start. */
+export interface WhatIfNotes {
+  kind: 'new_critical_incident' | 'unit_unavailable' | 'contradicting_report'
+  params: Record<string, unknown>
+  copiedAt: string
+  /** live unit id -> simulated unit id */
+  units: Record<string, string>
+  /** live primary report id -> simulated report id */
+  reports: Record<string, string>
+  /** simulated report id -> live incident id */
+  incidents: Record<string, string>
+  copiedOrders: number
+  restedBusyUnits: number
+  injected: Record<string, unknown>
+}
 
 /** Everything the workspace loads in one refresh. Sections that failed are null. */
 /** A field report a helper sent from the companion app (public.ops_field_reports, append-only). */

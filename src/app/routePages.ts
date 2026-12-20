@@ -22,6 +22,7 @@ export const NirikshaOps = lazy(() => import('../features/ops/pages/NirikshaPage
 export const TatparOps = lazy(() => import('../features/ops/pages/TatparPage'))
 export const RakshaOps = lazy(() => import('../features/ops/pages/RakshaPage'))
 export const CoordinationOps = lazy(() => import('../features/ops/pages/CoordinationPage'))
+export const WhatIfOps = lazy(() => import('../features/ops/pages/WhatIfPage'))
 export const SandeshOps = lazy(() => import('../features/ops/pages/SandeshPage'))
 export const OrchestratorOps = lazy(() => import('../features/ops/pages/OrchestratorPage'))
 export const AdminOps = lazy(() => import('../features/ops/pages/AdminPage'))

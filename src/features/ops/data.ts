@@ -129,6 +129,11 @@ export const ops = {
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'set_cap', mode, reason: requireReason(reason) }) }),
   setAgentEnabled: (agent: string, enabled: boolean, reason: string) =>
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'set_agent_enabled', agent, enabled, reason: requireReason(reason) }) }),
+  /** Copies the live picture into a what-if simulation run and applies one change (administrators). */
+  startWhatIf: (kind: string, params: Record<string, unknown>) =>
+    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'whatif_start', kind, params }) }),
+  endWhatIf: (runId: string) =>
+    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'whatif_end', runId }) }),
 
   // RAKSHA (dispatch functions lock, validate and audit server-side).
   dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string, guard: MutationGuard) =>

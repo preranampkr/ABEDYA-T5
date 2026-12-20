@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Network, Radio, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
+import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Network, Radio, FlaskConical, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { OpsProvider, useOps } from './OpsContext'
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/ops/tatpar', label: 'TATPAR', sub: 'Incident severity', icon: Brain },
   { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
   { to: '/ops/coordination', label: 'COORDINATION', sub: 'Coverage and competing demand', icon: Network },
+  { to: '/ops/whatif', label: 'WHAT-IF', sub: 'Test a change on a copy', icon: FlaskConical },
   { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Automation and approvals', icon: Bot },
   // Demoted: SANDESH records drafts only until a real delivery transport exists.
   { to: '/ops/sandesh', label: 'SANDESH', sub: 'Citizen messages · in-app only', icon: Radio },
