@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { createTestDb } from './support/supabaseTestDb.mjs'
 import { runUntilIdle } from '../worker/runtime.ts'
 import { templateComposer } from '../worker/composer.ts'
-import { buildTimeline, mergeTimeline } from '../src/features/ops/model.ts'
+import { buildTimeline, mergeTimeline, messageDelivery } from '../src/features/ops/model.ts'
 
 let t
 let admin
@@ -116,4 +116,26 @@ test('the merged timeline keeps local records, replaces plain action entries and
   assert.equal(merged[0].approval, 'executed by Meera')
   assert.equal(merged[0].tone, 'good')
   assert.equal(mergeTimeline(local, null, false), local, 'without the server history the local timeline is shown')
+})
+
+test('staff see which SANDESH messages reached a citizen app, without their text; the wording never overclaims', async () => {
+  const owner = await t.createUser({ anonymous: true })
+  const sent = await ok(owner, 'ops_submit_report', { p_idempotency_key: 'history-msg-0001', p_simulation_run_id: null, p_report: {
+    reportType: 'sos', category: 'flooding', urgency: 'high', assistanceNeeds: ['rescue'], summary: 'Water in the kitchen', details: 'One person.',
+    location: { label: 'x', locality: 'Saligrama', taluk: 'Udupi', district: 'Udupi', latitude: 13.69, longitude: 74.70 },
+    reporter: { name: 'R', phone: '+919800000001', contactPreference: 'phone' } } })
+  const [{ id }] = await t.query(`insert into public.sandesh_messages (audience, report_id, body, fact_refs, composed_by, logical_key)
+    values ('citizen', $1, 'Help is on the way.', '["1"]', 'template', 'sandesh.dispatch:DSP-X:' || $1) returning id`, [sent.reportId])
+  const shown = await ok(helper, 'ops_notified_messages', {})
+  const entry = shown.find((x) => x.messageId === id)
+  assert.ok(entry, 'listed')
+  assert.equal(entry.read, false)
+  assert.ok(!JSON.stringify(shown).includes('Help is on the way'), 'no text')
+  assert.ok((await t.rpc(owner, 'ops_notified_messages', {})).error, 'citizens are refused')
+
+  assert.equal(messageDelivery({ id, audience: 'citizen', simulation_run_id: null }, shown).label, "In the citizen's app · not read yet")
+  assert.equal(messageDelivery({ id: 'other', audience: 'citizen', simulation_run_id: null }, shown).label, "Recorded · not in a citizen's app (sent before in-app notifications, or no account)")
+  assert.equal(messageDelivery({ id, audience: 'public', simulation_run_id: null }, shown).label, 'Public advisory · recorded, not delivered')
+  assert.equal(messageDelivery({ id, audience: 'citizen', simulation_run_id: 'run' }, shown).label, 'Simulated · not shown to anyone')
+  assert.equal(messageDelivery({ id, audience: 'citizen', simulation_run_id: null }, null).label, 'Recorded · delivery status unavailable')
 })

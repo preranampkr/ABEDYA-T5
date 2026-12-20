@@ -6,7 +6,7 @@ import SituationMap from '../SituationMap'
 import { actionPhrase, SEVERITY_COLOUR } from '../identity'
 import {
   AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, FIELD_STATUS_LABEL, fieldReportsFor, inScope,
-  hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
+  hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, messageDelivery, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
 } from '../model'
 import { useOps } from '../OpsContext'
 import { Age, DecisionCard, PriorityTag, RangeBadge, SimTag } from '../ui'
@@ -120,7 +120,7 @@ function StatusStrip({ loading, decisionsCount }: { loading: boolean; decisionsC
           const summary = summaries.find((a) => a.agent === agent)!
           const held = heldBy(agent)
           const state = agentGlyphState(summary, held)
-          const detail = agent === 'SANDESH' ? 'drafts only, not delivered'
+          const detail = agent === 'SANDESH' ? 'in-app only, no SMS'
             : state === 'held' ? `${held} waiting` : state === 'degraded' ? (summary.heartbeat !== 'live' ? 'no heartbeat' : 'failed work') : undefined
           return <Link key={agent} to={`/ops/${agent.toLowerCase()}`} className="cc-agent-link"><AgentGlyph agent={agent} state={state} detail={detail} /></Link>
         })}
@@ -281,10 +281,10 @@ function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; 
 
       {incident.messages.length > 0 && (
         <section className="cc-drawer-section">
-          <h3>Citizen messages <span className="cc-honest">recorded · not delivered</span></h3>
-          <p className="cc-note"><MessageSquareDashed size={13} aria-hidden="true" /> SANDESH drafts these messages and keeps them for audit. No SMS, push or webhook transport is connected, so none has reached a citizen.</p>
+          <h3>Citizen messages <span className="cc-honest">in-app only</span></h3>
+          <p className="cc-note"><MessageSquareDashed size={13} aria-hidden="true" /> Approved SANDESH updates appear in the citizen's in-app notifications. Nothing is sent by SMS or email; call the reporter if they need to know now.</p>
           <ul className="cc-messages">
-            {incident.messages.slice(0, 3).map((m) => <li key={m.id}><p>{m.body}</p><small><Age at={m.published_at} /></small></li>)}
+            {incident.messages.slice(0, 3).map((m) => <li key={m.id}><p>{m.body}</p><small><Age at={m.published_at} /> · {messageDelivery(m, snapshot.notified).label}</small></li>)}
           </ul>
         </section>
       )}

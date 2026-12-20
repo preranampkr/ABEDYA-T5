@@ -5,7 +5,7 @@ import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
-  ageLabel, dismissalLabel, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
+  ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
 import { CandidateComparison, ConflictPanel, IncidentTimeline } from './IncidentAnalysis'
 import { useIncidentHistory } from './useIncidentHistory'
@@ -344,11 +344,11 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
 // ---------------------------------------------------------------------------
 
 function SandeshPanel({ incident }: { incident: IncidentView }) {
-  const { now } = useOps()
+  const { now, snapshot } = useOps()
   const messages = incident.messages.slice().sort((a, b) => b.published_at.localeCompare(a.published_at))
   const failed = incident.actions.filter((a) => a.agent === 'SANDESH' && a.status !== 'executed')
   return (
-    <Panel agent="SANDESH" title="SANDESH message drafts" subtitle="Recorded · not delivered: no SMS, push or webhook transport is connected" empty={messages.length === 0 && failed.length === 0} emptyText="No message has been recorded for this incident.">
+    <Panel agent="SANDESH" title="SANDESH messages" subtitle="Citizen updates appear in the citizen's in-app notifications; nothing is sent by SMS or email" empty={messages.length === 0 && failed.length === 0} emptyText="No message has been recorded for this incident.">
       <ul className="ops-list">
         {messages.map((m) => (
           <li key={m.id}>
@@ -357,6 +357,7 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
               {m.report_id && <code>to {m.report_id}</code>}
               <SimTag simulated={!!m.simulation_run_id} />
               <span className="ops-muted">{m.composed_by === 'llm' ? 'LLM-composed from verified facts' : 'template'} · published {ageLabel(m.published_at, now)}</span>
+              {(() => { const d = messageDelivery(m, snapshot.notified); return <span className={`ops-tag ${d.tone === 'ok' ? 'ops-tag-ok' : ''}`}>{d.label}</span> })()}
             </div>
             <p>{m.body}</p>
           </li>

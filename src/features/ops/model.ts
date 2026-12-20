@@ -271,6 +271,22 @@ export interface Snapshot {
   loose: LooseReport[] | null
   /** Reports an administrator closed without a response (public.sanket_report_dismissals). */
   dismissals: DismissalRow[] | null
+  /** SANDESH citizen messages that reached a citizen's in-app inbox (public.ops_notified_messages). */
+  notified: Array<{ messageId: string; shownAt: string; read: boolean }> | null
+}
+
+/**
+ * What actually happened to a SANDESH message, stated plainly. Citizen messages reach the
+ * citizen's in-app inbox (never SMS or email); public advisories are only recorded.
+ */
+export function messageDelivery(m: { id: string; audience: string; simulation_run_id: string | null }, notified: Snapshot['notified']):
+  { label: string; tone: 'ok' | 'neutral' | 'warn' } {
+  if (m.audience !== 'citizen') return { label: 'Public advisory · recorded, not delivered', tone: 'warn' }
+  if (m.simulation_run_id) return { label: 'Simulated · not shown to anyone', tone: 'neutral' }
+  const shown = (notified ?? []).find((n) => n.messageId === m.id)
+  if (shown) return { label: shown.read ? "In the citizen's app · read" : "In the citizen's app · not read yet", tone: 'ok' }
+  if (notified === null) return { label: 'Recorded · delivery status unavailable', tone: 'neutral' }
+  return { label: "Recorded · not in a citizen's app (sent before in-app notifications, or no account)", tone: 'warn' }
 }
 
 export type DismissalCategory = 'duplicate' | 'false_report' | 'test_record' | 'no_help_needed' | 'out_of_area' | 'other'
@@ -322,7 +338,7 @@ export interface DismissalRow {
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null,
+  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
 }
 
 // ---------------------------------------------------------------------------

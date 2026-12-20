@@ -59,6 +59,7 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['field', db.rpc('ops_field_activity', { p_limit: 300 })],
     ['unverified', db.rpc('ops_unverified_report_ids')],
     ['loose', db.rpc('ops_reports_without_incident', { p_dataset_mode: mode })],
+    ['notified', db.rpc('ops_notified_messages')],
     ['dismissals', db.from('sanket_report_dismissals').select('*').order('dismissed_at', { ascending: false }).limit(300)],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))

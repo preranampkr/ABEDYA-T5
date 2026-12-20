@@ -14,7 +14,7 @@ const NAV = [
   { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
   { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Automation and approvals', icon: Bot },
   // Demoted: SANDESH records drafts only until a real delivery transport exists.
-  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Message drafts · not delivered', icon: Radio },
+  { to: '/ops/sandesh', label: 'SANDESH', sub: 'Citizen messages · in-app only', icon: Radio },
 ]
 
 function Freshness() {

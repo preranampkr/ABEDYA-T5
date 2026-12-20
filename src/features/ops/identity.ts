@@ -5,7 +5,7 @@ export const AGENT_IDENTITY: Record<string, { icon: LucideIcon; role: string; sh
   NIRIKSHA: { icon: Eye, role: 'Understanding incoming reports', short: 'Reports', page: '/ops/niriksha' },
   TATPAR: { icon: Brain, role: 'Assessing incident severity', short: 'Severity', page: '/ops/tatpar' },
   RAKSHA: { icon: Users, role: 'Coordinating rescue resources', short: 'Rescue teams', page: '/ops/raksha' },
-  SANDESH: { icon: Radio, role: 'Drafting messages (not delivered)', short: 'Drafts', page: '/ops/sandesh' },
+  SANDESH: { icon: Radio, role: 'Citizen messages (in-app; advisories not delivered)', short: 'Messages', page: '/ops/sandesh' },
   ORCHESTRATOR: { icon: Bot, role: 'Coordinating the four and holding decisions for people', short: 'Automation and approvals', page: '/ops/orchestrator' },
 }
 

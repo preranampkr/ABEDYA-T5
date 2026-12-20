@@ -217,6 +217,8 @@ a.ops-kpi:hover { background: var(--glass); }
 .ops-tag-real { --c: var(--text-3); background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); }
 .ops-tag-sim { --c: var(--s-warn); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--s-warn) 16%, transparent) 0 5px, transparent 5px 9px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-warn) 45%, transparent); }
 .ops-tag-primary { --c: var(--signal); }
+.ops-tag-ok { --c: var(--s-ok); }
+.ops-tag-bad { --c: var(--s-bad); }
 .ops-pri::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
 .ops-pri-critical { --c: var(--s-critical); }
 .ops-pri-high { --c: var(--s-high); }

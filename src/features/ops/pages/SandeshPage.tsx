@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOps } from '../OpsContext'
-import { incidentOfReport, inScope } from '../model'
+import { incidentOfReport, inScope, messageDelivery } from '../model'
 import { ActionStatusTag, Age, Filter, IncidentLink, Notice, Panel, SimTag } from '../ui'
 
 type Audience = 'all' | 'citizen' | 'public'
@@ -25,11 +25,11 @@ export default function SandeshPage() {
       <header className="ops-page-head">
         <div>
           <p className="ops-eyebrow">SANDESH · संदेश</p>
-          <h1>Message drafts and audit log</h1>
+          <h1>Messages and audit log</h1>
           <p>SANDESH drafts citizen updates and public advisories from verified facts and records each one once. It is an audit log: nothing on this page has been delivered to anyone.</p>
         </div>
       </header>
-      <Notice tone="warn"><strong>Recorded · not delivered.</strong> No SMS, push or webhook transport is connected, and the citizen app does not display these records. No citizen has received any of them, and there are no delivery or acknowledgement receipts. Warn people by radio, phone or in person.</Notice>
+      <Notice tone="warn"><strong>In-app only.</strong> An approved citizen update appears in that citizen's notifications in the ABHEDYA app; each row below says whether it did and whether it has been read. Nothing is sent by SMS, email or push, and public advisories are only recorded. Warn people who need to know now by radio, phone or in person.</Notice>
 
       <div className="ops-grid ops-grid-2">
         <Panel title="Advisory drafts" subtitle="Public advisories by district: recorded, not delivered" loading={loading} error={errors.messages ?? null} empty={alerts.length === 0} emptyText="No advisory has been recorded.">
@@ -69,7 +69,7 @@ export default function SandeshPage() {
                   <td>{incident ? <IncidentLink id={incident} /> : '—'}{m.report_id && <><br /><span className="ops-muted">to {m.report_id}</span></>}{m.district && <span className="ops-muted">{m.district}</span>}</td>
                   <td>{m.body}</td>
                   <td>{m.composed_by === 'llm' ? 'LLM from verified facts' : 'Template'}</td>
-                  <td><span className="ops-tag">Recorded · not delivered</span></td>
+                  <td>{(() => { const d = messageDelivery(m, snapshot.notified); return <span className={`ops-tag ${d.tone === 'ok' ? 'ops-tag-ok' : ''}`}>{d.label}</span> })()}</td>
                 </tr>
               )
             })}
