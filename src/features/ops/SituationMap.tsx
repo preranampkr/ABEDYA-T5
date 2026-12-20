@@ -15,13 +15,14 @@ const at = (i: IncidentView): LatLng | null =>
 // Vector markers. Shape carries meaning, so nothing depends on colour alone:
 //   critical: diamond with "!"     high: triangle     medium/low: circles
 //   held for a person: dashed ring + pause badge     duplicates: report count
+//   needs resources (Coordination): solid outer ring + corner ticks
 //   units: square, outline = ready, filled = deployed, slashed = maintenance
 //   simulated: dashed amber edge
 // ---------------------------------------------------------------------------
 
 const INK = '#06100c'
 
-function incidentSvg(priority: string | null, opts: { held: boolean; count: number; simulated: boolean; selected: boolean }) {
+function incidentSvg(priority: string | null, opts: { held: boolean; count: number; simulated: boolean; selected: boolean; attention?: boolean }) {
   const c = SEVERITY_COLOUR[priority ?? ''] ?? '#9aa7a0'
   const stroke = opts.selected ? '#ffffff' : opts.simulated ? '#f5b754' : INK
   const dash = opts.simulated ? ' stroke-dasharray="3 2"' : ''
@@ -45,7 +46,12 @@ function incidentSvg(priority: string | null, opts: { held: boolean; count: numb
     ? `<g transform="translate(0 21)"><rect width="13" height="11" rx="5.5" fill="#eaf2ed" stroke="${INK}" stroke-width="1"/>` +
       `<text x="6.5" y="8.6" text-anchor="middle" font-size="8" font-weight="700" font-family="system-ui,sans-serif" fill="${INK}">${Math.min(opts.count, 9)}</text></g>`
     : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${held}${shape}${count}</svg>`
+  // Shape, not only colour: a solid ring with four ticks, distinct from the dashed 'held' ring.
+  const attention = opts.attention
+    ? `<circle cx="16" cy="16" r="14.5" fill="none" stroke="#ff6b6b" stroke-width="2"/>` +
+      `<path d="M16 0v3M16 29v3M0 16h3M29 16h3" stroke="#ff6b6b" stroke-width="2"/>`
+    : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${attention}${held}${shape}${count}</svg>`
 }
 
 function unitSvg(status: string, simulated: boolean) {
@@ -102,13 +108,15 @@ const UNIT_STATE: Record<string, string> = { available: 'ready', deployed: 'depl
  * and a line from each dispatched unit to its incident. Records without
  * coordinates are counted by the caller, never placed at a guessed position.
  */
-export default function SituationMap({ incidents, units, selectedId, heldIds, onSelect, layoutKey = '' }: {
+export default function SituationMap({ incidents, units, selectedId, heldIds, onSelect, layoutKey = '', attentionIds }: {
   incidents: IncidentView[]
   units: UnitRow[]
   selectedId: string | null
   heldIds: Set<string>
   onSelect: (id: string) => void
   layoutKey?: string
+  /** Incidents Coordination Intelligence marks as needing resources (optional). */
+  attentionIds?: Set<string>
 }) {
   const located = useMemo(() => incidents.map((i) => [i, at(i)] as const).filter((x): x is readonly [IncidentView, LatLng] => x[1] !== null), [incidents])
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units])
@@ -147,15 +155,16 @@ export default function SituationMap({ incidents, units, selectedId, heldIds, on
         {located.map(([incident, position]) => {
           const selected = incident.id === selectedId
           const held = heldIds.has(incident.id)
+          const attention = attentionIds?.has(incident.id) ?? false
           return (
             <Marker key={incident.id} position={position}
-              icon={divIcon(incidentSvg(incident.priority, { held, count: incident.members.length, simulated: incident.simulated, selected }), 32, selected ? 'sit-incident is-selected' : 'sit-incident')}
-              title={`${incident.primary?.report?.summary ?? incident.id} (${incident.priority ?? 'not assessed'}${held ? ', held for a person' : ''})`}
+              icon={divIcon(incidentSvg(incident.priority, { held, count: incident.members.length, simulated: incident.simulated, selected, attention }), 32, selected ? 'sit-incident is-selected' : 'sit-incident')}
+              title={`${incident.primary?.report?.summary ?? incident.id} (${incident.priority ?? 'not assessed'}${held ? ', held for a person' : ''}${attention ? ', needs resources' : ''})`}
               alt={`Incident ${incident.id}`} zIndexOffset={selected ? 1000 : (rank[incident.priority ?? ''] ?? 0) * 10}
               eventHandlers={{ click: () => onSelect(incident.id), keypress: (e) => { if ((e.originalEvent as KeyboardEvent).key === 'Enter') onSelect(incident.id) } }}>
               <Tooltip direction="top" offset={[0, -14]} className="sit-tip">
                 <strong>{incident.primary?.report?.summary ?? incident.id}</strong><br />
-                {incident.location?.locality ?? ''} · {incident.priority ?? 'not yet assessed'}{held ? ' · held for a person' : ''}{incident.simulated ? ' · simulated' : ''}
+                {incident.location?.locality ?? ''} · {incident.priority ?? 'not yet assessed'}{held ? ' · held for a person' : ''}{attention ? ' · needs resources' : ''}{incident.simulated ? ' · simulated' : ''}
               </Tooltip>
             </Marker>
           )
