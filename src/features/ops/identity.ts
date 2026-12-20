@@ -30,4 +30,4 @@ export function actionPhrase(actionType: string): string {
 }
 
 /** Severity colours shared by the map, the incident list and the legend. */
-export const SEVERITY_COLOUR: Record<string, string> = { critical: '#ff5d5d', high: '#ff9f43', medium: '#f4cf63', low: '#8fd17a' }
+export const SEVERITY_COLOUR: Record<string, string> = { critical: '#e04438', high: '#e98a32', medium: '#d9d5ca', low: '#8a877f' }

@@ -17,6 +17,7 @@ export const CompanionPublicVictim = lazy(() => import('../features/companion/Co
 // Integrated operations workspace (helpers and administrators).
 export const OpsLayout = lazy(() => import('../features/ops/OpsLayout'))
 export const CommandCentre = lazy(() => import('../features/ops/pages/CommandCentre'))
+export const CommandCentreClassic = lazy(() => import('../features/ops/pages/CommandCentreClassic'))
 export const IncidentWorkspace = lazy(() => import('../features/ops/pages/IncidentWorkspace'))
 export const NirikshaOps = lazy(() => import('../features/ops/pages/NirikshaPage'))
 export const TatparOps = lazy(() => import('../features/ops/pages/TatparPage'))

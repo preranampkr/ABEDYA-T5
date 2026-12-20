@@ -1,22 +1,15 @@
 import { useMemo } from 'react'
 import { ArrowDown, CheckCircle2, Clock3, ShieldAlert, ShieldCheck, UserCheck, XCircle } from 'lucide-react'
 import { useOps } from '../OpsContext'
-import type { ActionRow, IncidentHistory, IncidentView } from '../model'
+import type { IncidentHistory, IncidentView } from '../model'
 import { actionPhrase, AGENT_IDENTITY } from '../identity'
-import { buildDecisionTrace, EVENT_PHRASE, type TraceStep } from '../trace'
+import { buildDecisionTrace, deciderFrom, EVENT_PHRASE, type TraceStep } from '../trace'
 import { Panel, SimTag } from '../ui'
 
 const OUTCOME_ICON = { done: CheckCircle2, waiting: Clock3, refused: ShieldAlert, failed: XCircle, rejected: XCircle, cancelled: XCircle, recorded: Clock3 } as const
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 /** The name of the person who decided an action, from the server-assembled history. */
-function deciderFrom(history: IncidentHistory | null) {
-  return (a: ActionRow): string | null => {
-    const item = history?.items.find((i) => i.kind === 'decision' && i.title === a.action_type && (i as { proposedAt?: string }).proposedAt === a.created_at)
-    const match = item?.approval?.match(/ by (.+)$/)
-    return match ? match[1] : null
-  }
-}
 
 /**
  * How the agents handled this incident, in order: what each one heard, what it proposed and why,

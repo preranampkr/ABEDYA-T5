@@ -4,6 +4,7 @@ import {
   AdminOps,
   AdminUsersPage,
   CommandCentre,
+  CommandCentreClassic,
   CoordinationOps,
   WhatIfOps,
   EnvironmentOps,
@@ -74,6 +75,7 @@ export const router = createBrowserRouter([
     element: <RequireRole role={['helper', 'admin']}><OpsLayout /></RequireRole>,
     children: [
       { index: true, element: <CommandCentre /> },
+      { path: 'classic', element: <CommandCentreClassic /> },
       { path: 'incidents/:id', element: <IncidentWorkspace /> },
       { path: 'niriksha', element: <NirikshaOps /> },
       { path: 'tatpar', element: <TatparOps /> },

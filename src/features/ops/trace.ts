@@ -2,7 +2,7 @@
 // what it heard (the event that started it), what it proposed and why, every safety check the
 // database ran, the policy that applied, who decided, and what actually happened. Pure and read-only.
 import { AGENTS as AGENT_SPECS } from '../../../packages/contracts/index.ts'
-import type { ActionRow, EventRow, GuardResult } from './model'
+import type { ActionRow, EventRow, GuardResult, IncidentHistory } from './model'
 
 export type StepOutcome = 'done' | 'waiting' | 'refused' | 'recorded' | 'rejected' | 'cancelled' | 'failed'
 
@@ -130,4 +130,13 @@ export const EVENT_PHRASE: Record<string, string> = {
   'field.reported': 'a field update from the responder',
   'risk.assessed': 'an area risk assessment',
   'observation.recorded': 'an environmental reading',
+}
+
+/** Who decided an action, read from the incident history ("... by NAME"); null when the history does not say. */
+export function deciderFrom(history: IncidentHistory | null) {
+  return (a: ActionRow): string | null => {
+    const item = history?.items.find((i) => i.kind === 'decision' && i.title === a.action_type && (i as { proposedAt?: string }).proposedAt === a.created_at)
+    const match = item?.approval?.match(/ by (.+)$/)
+    return match ? match[1] : null
+  }
 }
