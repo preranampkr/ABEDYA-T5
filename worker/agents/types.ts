@@ -56,3 +56,18 @@ export async function loadIncident(db: AgentDb, reportId: string): Promise<Incid
 export function simulationPrefix(simulationRunId: string | null | undefined): string {
   return simulationRunId ? '[SIMULATION] ' : ''
 }
+
+/**
+ * Environmental context near a report (same dataset only). Never throws: a missing function,
+ * a failing query or a report without coordinates means "no environmental context".
+ */
+export async function loadEnvironment(db: AgentDb, report: { latitude: number | null; longitude: number | null; simulationRunId: string | null } | null | undefined) {
+  if (!report || report.latitude == null || report.longitude == null) return null
+  try {
+    return await db.rpc<import('../../packages/environment/index.ts').EnvContext | null>('env_context_near', {
+      p_latitude: report.latitude, p_longitude: report.longitude, p_radius_km: 15, p_hours: 6, p_simulation_run_id: report.simulationRunId,
+    })
+  } catch {
+    return null
+  }
+}

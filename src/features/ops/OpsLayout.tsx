@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Network, Radio, FlaskConical, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
+import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Network, Radio, FlaskConical, CloudRain, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { OpsProvider, useOps } from './OpsContext'
@@ -10,6 +10,7 @@ import './ops.css'
 const NAV = [
   { to: '/ops', label: 'Command Centre', icon: LayoutDashboard, end: true },
   { to: '/ops/niriksha', label: 'NIRIKSHA', sub: 'Incoming reports', icon: Eye },
+  { to: '/ops/environment', label: 'ENVIRONMENT', sub: 'Rain, rivers, satellites', icon: CloudRain },
   { to: '/ops/tatpar', label: 'TATPAR', sub: 'Incident severity', icon: Brain },
   { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
   { to: '/ops/coordination', label: 'COORDINATION', sub: 'Coverage and competing demand', icon: Network },

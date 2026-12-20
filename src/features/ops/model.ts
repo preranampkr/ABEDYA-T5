@@ -199,7 +199,18 @@ export interface TaskRow {
 export interface AgentRow { agent: string; native_name: string; enabled: boolean; last_heartbeat_at: string | null; last_worker: string | null; responsibility?: string }
 export interface PolicyRow { action_type: string; agent: string; description: string; mode_real: string; mode_simulated: string; consequential: boolean; approver_role: string; guards?: Record<string, unknown> }
 export interface ControlsRow { global_mode_cap: string; reason: string | null; set_at: string }
-export interface ObservationRow { id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null }
+export interface ObservationRow {
+  id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null
+  /** Environmental feeds (null on older rows): observed, model_estimate, forecast or satellite_pass. */
+  kind?: 'observed' | 'model_estimate' | 'forecast' | 'satellite_pass' | null
+  source_id?: string | null; source_time?: string | null; valid_until?: string | null; confidence?: number | null
+  area?: { bbox?: number[] } | null; attribution?: string | null
+}
+export interface EnvSourceRow {
+  source_id: string; label: string; state: 'available' | 'stale' | 'unavailable' | 'requires_credentials' | 'not_implemented'
+  checked_at: string; last_success_at: string | null; latest_data_time: string | null; message: string | null
+  attribution: string | null; licence: string | null; requires: string | null
+}
 export interface RiskRow { id: string; observation_id: string; district: string; level: string; score: number; reasons: unknown; algorithm_version: string; simulation_run_id: string | null; assessed_at: string }
 export interface SituationSummary {
   mode: string
@@ -277,6 +288,9 @@ export interface Snapshot {
   controls: ControlsRow | null
   observations: ObservationRow[] | null
   risks: RiskRow[] | null
+  /** Environmental feed records (rows with a kind), newest first. */
+  environment: ObservationRow[] | null
+  envSources: EnvSourceRow[] | null
   runs: SimulationRunRow[] | null
   /** Server-computed figures for the current dataset mode (public.ops_situation_summary). */
   situation: SituationSummary | null
@@ -357,7 +371,7 @@ export interface DismissalRow {
 export const EMPTY_SNAPSHOT: Snapshot = {
   reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
+  controls: null, observations: null, risks: null, environment: null, envSources: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
 }
 
 // ---------------------------------------------------------------------------

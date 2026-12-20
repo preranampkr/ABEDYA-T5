@@ -1,6 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
 import type { Composer } from '../composer.ts'
-import { loadIncident, simulationPrefix, type Agent } from './types.ts'
+import { loadEnvironment, loadIncident, simulationPrefix, type Agent } from './types.ts'
 
 interface RiskContext {
   id: string
@@ -8,6 +8,7 @@ interface RiskContext {
   level: string
   score: number
   reasons: string[]
+  observationId?: string
   simulationRunId: string | null
   alreadyAlerted: boolean
 }
@@ -30,7 +31,37 @@ export const sandesh: Agent = {
 
     if (event.type === 'risk.assessed') {
       const risk = await db.rpc<RiskContext | null>('agent_risk_context', { p_risk_id: String(event.payload.riskId) })
-      if (!risk || !['high', 'severe'].includes(risk.level) || risk.alreadyAlerted) return []
+      if (!risk || risk.alreadyAlerted) return []
+      // A rainfall indicator from model data: an advisory for an administrator to review, worded so
+      // it never claims observed flooding, with any forecast stated separately as a prediction.
+      if (risk.level === 'moderate' && risk.observationId) {
+        const obs = await db.rpc<{ kind?: string | null; source?: string; latitude?: number | null; longitude?: number | null; metrics?: Record<string, unknown> } | null>(
+          'agent_observation_context', { p_observation_id: risk.observationId })
+        if (obs?.kind !== 'model_estimate') return []
+        const env = await loadEnvironment(db, { latitude: obs.latitude ?? null, longitude: obs.longitude ?? null, simulationRunId: risk.simulationRunId })
+        const forecast = env?.forecasts.find((f) => f.metrics.precipitation_next_24h_mm != null)
+        const rain = Number(obs.metrics?.precipitation_24h_mm ?? 0)
+        const place = String(obs.metrics?.place ?? risk.district)
+        const ahead = forecast ? Number(forecast.metrics.precipitation_next_24h_mm) : null
+        const template =
+          `${simulationPrefix(risk.simulationRunId)}RAIN ADVISORY for ${place}, ${risk.district} district: model estimates show about ${rain} mm of rain in the last 24 hours. ` +
+          'This is an estimate, not a measurement, and no flooding has been confirmed. ' +
+          (ahead != null ? `Forecast (a prediction): about ${ahead} mm more in the next 24 hours. ` : '') +
+          'Avoid rivers and low-lying roads and follow official instructions.'
+        const message = await composer.compose({
+          template, audience: 'public',
+          mustInclude: [risk.district, 'estimate', ...(risk.simulationRunId ? ['[SIMULATION]'] : [])],
+          facts: { district: risk.district, place, rain24h: rain, forecast24h: ahead },
+        })
+        return [{
+          actionType: 'sandesh.rain_advisory',
+          targetId: risk.id,
+          args: { district: risk.district, body: message.body, composedBy: message.composedBy, language: 'en', factRefs, basis: 'model_estimate' },
+          rationale: `Moderate rainfall indicator from model estimates for ${place}. Advisory only, for a person to review; it does not claim observed flooding.`,
+          idempotencyKey: `sandesh.advisory:${risk.id}`,
+        }]
+      }
+      if (!['high', 'severe'].includes(risk.level)) return []
       const template =
         `${simulationPrefix(risk.simulationRunId)}${risk.level.toUpperCase()} flood risk for ${risk.district} district ` +
         `(NIRIKSHA score ${risk.score}). Move away from rivers and low-lying areas and follow official instructions.`

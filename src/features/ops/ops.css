@@ -219,6 +219,7 @@ a.ops-kpi:hover { background: var(--glass); }
 .ops-tag-primary { --c: var(--signal); }
 .ops-tag-ok { --c: var(--s-ok); }
 .ops-tag-bad { --c: var(--s-bad); }
+.ops-tag-warn { --c: var(--s-warn); }
 .ops-pri::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
 .ops-pri-critical { --c: var(--s-critical); }
 .ops-pri-high { --c: var(--s-high); }

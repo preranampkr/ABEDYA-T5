@@ -1,5 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
-import { loadIncident, type Agent } from './types.ts'
+import { describeEnvironment } from '../../packages/environment/index.ts'
+import { loadEnvironment, loadIncident, type Agent } from './types.ts'
 
 /**
  * TATPAR: when NIRIKSHA has placed a report in an incident, has the
@@ -58,12 +59,15 @@ export const tatpar: Agent = {
     // incident.reported is routed to NIRIKSHA from Phase 2 on. A TATPAR task queued for it before
     // the migration is handled like incident.consolidated, so its report is still assessed.
     if (task.event.type === 'incident.consolidated' || task.event.type === 'incident.reported') {
+      // Environmental context is explained to the reviewer, kind by kind; it does not change the score.
+      const env = describeEnvironment(await loadEnvironment(db, incident.report))
       const consolidated: ProposedAction[] = [
         {
           actionType: 'tatpar.assess_incident',
           targetId: reportId,
-          args: { reportId },
-          rationale: `New ${incident.report.category} report in ${incident.report.locality}, ${incident.report.district}; computing authoritative priority.`,
+          args: { reportId, environment: env },
+          rationale: `New ${incident.report.category} report in ${incident.report.locality}, ${incident.report.district}; computing authoritative priority.` +
+            (env.lines.length ? ` Environment: ${env.lines.join(' ')} ${env.note}` : ''),
           idempotencyKey: `tatpar.assess:${reportId}:${task.event.id}`,
         },
       ]

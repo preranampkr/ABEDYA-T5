@@ -61,6 +61,8 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['loose', db.rpc('ops_reports_without_incident', { p_dataset_mode: mode })],
     ['notified', db.rpc('ops_notified_messages')],
     ['dismissals', db.from('sanket_report_dismissals').select('*').order('dismissed_at', { ascending: false }).limit(300)],
+    ['environment', db.from('niriksha_observations').select('*').not('kind', 'is', null).order('observed_at', { ascending: false }).limit(400)],
+    ['envSources', db.from('env_source_status').select('*').order('source_id')],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>

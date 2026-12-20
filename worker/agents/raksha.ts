@@ -1,5 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
-import { loadIncident, type Agent } from './types.ts'
+import { describeEnvironment } from '../../packages/environment/index.ts'
+import { loadEnvironment, loadIncident, type Agent } from './types.ts'
 
 import {
   explainUnits, nextSteps, rankUnits, requiredCapabilities,
@@ -128,6 +129,8 @@ export const raksha: Agent = {
       }]
     }
     const missing = required.filter((c) => !best.capabilities.includes(c))
+    // Environmental context for the person approving: unit choice and approval rules are unchanged.
+    const env = describeEnvironment(await loadEnvironment(db, incident.report))
 
     return [
       {
@@ -144,12 +147,14 @@ export const raksha: Agent = {
           distanceBasis: 'straight_line',
           missingCapabilities: missing,
           alternatives: ranked.slice(1, 4).map((u) => ({ id: u.id, name: u.name, distanceKm: u.distanceKm, matched: u.matched })),
+          environment: env,
         },
         rationale:
           `${best.name} matches ${best.matched}/${required.length || 0} required capabilities` +
           (missing.length ? ` (missing ${missing.join(', ')})` : '') +
           (best.distanceKm != null ? `, ${best.distanceKm} km away in a straight line` : ', distance unknown') +
-          `; ${ranked.length} suitable unit(s) available.`,
+          `; ${ranked.length} suitable unit(s) available.` +
+          (env.lines.length ? ` Environment (context for the approver; the unit choice does not use it): ${env.lines.join(' ')}` : ''),
         // A new key per chosen unit lets a retry pick another unit if this one was taken.
         idempotencyKey: `raksha.dispatch:${reportId}:${best.id}`,
       },

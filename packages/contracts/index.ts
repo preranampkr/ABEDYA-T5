@@ -51,6 +51,7 @@ export const ACTION_TYPES = [
   'raksha.reinforce',
   'sandesh.citizen_update',
   'sandesh.public_alert',
+  'sandesh.rain_advisory',
 ] as const
 export type ActionType = (typeof ACTION_TYPES)[number]
 
@@ -99,7 +100,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     title: 'Communication and Alerts',
     responsibility: 'Publishes citizen updates and public alerts built only from verified system facts.',
     consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'dispatch.cancelled', 'risk.assessed'],
-    proposes: ['sandesh.citizen_update', 'sandesh.public_alert'],
+    proposes: ['sandesh.citizen_update', 'sandesh.public_alert', 'sandesh.rain_advisory'],
   },
 }
 
@@ -191,6 +192,7 @@ export function validateProposal(agent: AgentName, proposal: ProposedAction): st
       break
     case 'sandesh.citizen_update':
     case 'sandesh.public_alert':
+    case 'sandesh.rain_advisory':
       if (!isString(args.body, 600)) problems.push('body is required (max 600 characters)')
       if (!Array.isArray(args.factRefs) || args.factRefs.length === 0) problems.push('factRefs must list the source events')
       if (args.composedBy !== 'template' && args.composedBy !== 'llm') problems.push('composedBy must be template or llm')

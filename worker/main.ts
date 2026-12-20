@@ -4,12 +4,13 @@
 // Options:
 //   ABHEDYA_WORKER_ID             worker name in leases and heartbeats (default: host-pid)
 //   ABHEDYA_POLL_MS               queue poll interval (default 2000)
-//   ABHEDYA_NIRIKSHA_FEED_MINUTES live Open-Meteo observation interval; 0 disables (default 15)
+//   ABHEDYA_NIRIKSHA_FEED_MINUTES environmental feeds interval (Open-Meteo, GloFAS, Sentinel
+//                                 catalogues); 0 disables (default 15)
 //   ABHEDYA_SANDESH_LLM=claude    let Claude rephrase SANDESH messages (validated; template fallback)
 import { hostname } from 'node:os'
 import { createClaudeComposer, templateComposer } from './composer.ts'
 import { createSupabaseAgentDb } from './db.ts'
-import { recordOpenMeteoObservation } from './feeds/openMeteo.ts'
+import { runEnvironmentFeeds } from './feeds/environment.ts'
 import { runCycle } from './runtime.ts'
 
 const url = process.env.SUPABASE_URL
@@ -34,12 +35,17 @@ log(`worker ${worker} started; SANDESH composer: ${composer === templateComposer
 let nextFeedAt = feedMinutes > 0 ? Date.now() : Number.POSITIVE_INFINITY
 
 while (!stopping) {
-  try {
-    if (Date.now() >= nextFeedAt) {
-      nextFeedAt = Date.now() + feedMinutes * 60_000
-      const observationId = await recordOpenMeteoObservation(db)
-      log(`NIRIKSHA recorded live observation ${observationId}`)
+  // External feeds run on their own: a failing source can never skip the agents' cycle.
+  if (Date.now() >= nextFeedAt) {
+    nextFeedAt = Date.now() + feedMinutes * 60_000
+    try {
+      const feeds = await runEnvironmentFeeds(db)
+      log(`environment feeds: ${feeds.recorded} new, ${feeds.duplicates} already stored${feeds.failed.length ? `, unavailable: ${feeds.failed.join(', ')}` : ''}`)
+    } catch (error) {
+      log(`environment feeds error: ${error instanceof Error ? error.message : String(error)}`)
     }
+  }
+  try {
     const cycle = await runCycle({ db, composer, worker, log })
     if (cycle.claimed > 0) log(`cycle: ${cycle.claimed} claimed, ${cycle.succeeded} done, ${cycle.failed} failed`)
   } catch (error) {

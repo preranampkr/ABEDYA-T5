@@ -1,6 +1,7 @@
 import { embeddingsClientFromEnv, semanticEvidence } from '../semantic/embeddings.ts'
 import type { RiskLevel } from '../../packages/contracts/index.ts'
-import type { Agent } from './types.ts'
+import { describeEnvironment, NIRIKSHA_ENV_ALGORITHM, scoreEnvironment, type EnvKind } from '../../packages/environment/index.ts'
+import { loadEnvironment, loadIncident, type Agent } from './types.ts'
 
 export const NIRIKSHA_ALGORITHM = 'niriksha-thresholds-1'
 
@@ -114,12 +115,16 @@ async function consolidate(task: Parameters<Agent['handle']>[0], db: Parameters<
     : semantic.available
       ? ` Semantic similarity (advisory, local model ${semantic.model}): ${(semantic.similarities ?? []).map((x) => `${x.reportId} ${x.cosine}`).join(', ')}.`
       : ` Semantic model not used (${semantic.reason}); rules only.`
+  // Environmental context: corroborating evidence for the reviewer only. It never decides a link,
+  // never opens an incident and never changes the report.
+  const env = describeEnvironment(await loadEnvironment(db, (await loadIncident(db, reportId))?.report))
+  const envNote = env.lines.length ? ` Environment (context only): ${env.lines.join(' ')}` : ''
   return [
     {
       actionType: 'niriksha.consolidate_report' as const,
       targetId: reportId,
-      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates, semantic },
-      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}${semanticNote}`,
+      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates, semantic, environment: env },
+      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}${semanticNote}${envNote}`,
       // One plan per attempt: a stale plan fails and the retry decides again.
       idempotencyKey: `niriksha.consolidate:${reportId}:${task.event.id}:${task.attempt}`,
     },
@@ -154,11 +159,27 @@ export const niriksha: Agent = {
     if (task.event.type === 'incident.primary_review_needed') return reviewPrimary(task, db)
     if (task.event.type !== 'observation.recorded') return []
     const observationId = String(task.event.payload.observationId ?? task.event.aggregateId)
-    const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics } | null>(
+    const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics; kind?: EnvKind | null; source?: string; sourceTime?: string | null } | null>(
       'agent_observation_context',
       { p_observation_id: observationId },
     )
     if (!observation) return []
+    if (observation.kind) {
+      // New feeds: forecasts and satellite passes are context, never a risk record. Model estimates
+      // give a rainfall indicator (capped at moderate); only fresh data, and only when there is a signal.
+      if (observation.kind !== 'model_estimate' && observation.kind !== 'observed') return []
+      if (!observation.sourceTime || Date.now() - Date.parse(observation.sourceTime) > 150 * 60_000) return []
+      const env = scoreEnvironment(observation.metrics as Record<string, unknown>, observation.kind)
+      if (env.score === 0) return []
+      const { basis, ...risk } = env
+      return [{
+        actionType: 'niriksha.record_risk',
+        targetId: observation.id,
+        args: { observationId: observation.id, ...risk, algorithmVersion: NIRIKSHA_ENV_ALGORITHM, kind: observation.kind, basis },
+        rationale: `${observation.district} (${observation.source}): ${risk.level} rainfall indicator (score ${risk.score}), ${basis}. ${risk.reasons.join('; ')}. Not evidence of flooding.`,
+        idempotencyKey: `niriksha.risk:${observation.id}`,
+      }]
+    }
     const risk = scoreRisk(observation.metrics)
     return [
       {
