@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type DatasetMode, type DismissalCategory, type Priority, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type DatasetMode, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -150,6 +150,10 @@ export const ops = {
     callOutcomeRpc('niriksha_replace_primary', { p_incident_id: incidentId, p_report_id: reportId, p_reason: requireReason(reason) }),
   setIncidentPriority: (incidentId: string, priority: Priority, reason: string) =>
     callOutcomeRpc('niriksha_set_incident_priority', { p_incident_id: incidentId, p_priority: priority, p_reason: requireReason(reason) }),
+
+  // Incident history and NIRIKSHA analysis (read-only, staff).
+  incidentHistory: (incidentId: string) => callRpc('ops_incident_history', { p_incident: incidentId }) as Promise<IncidentHistory | null>,
+  candidateComparison: (candidateId: number) => callRpc('niriksha_candidate_comparison', { p_candidate_id: candidateId }) as Promise<ReportComparison | null>,
 
   // Administrators: close a report that needs no response (no assignment or rescue is recorded).
   dismissReport: (reportId: string, category: DismissalCategory, reason: string, guard: MutationGuard) =>

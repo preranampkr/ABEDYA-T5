@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
 import { dismissalLabel, inScope, latestRiskByDistrict } from '../model'
+import { CandidateComparison } from './IncidentAnalysis'
 import { Age, DismissReportAction, Empty, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
 
 const reasons = (value: unknown) => (Array.isArray(value) ? value.map(String).join(' · ') : '')
@@ -57,6 +58,7 @@ export default function NirikshaPage() {
                 </div>
                 <p className="ops-muted">Evidence: {reasons(c.reasons)}</p>
                 <div className="ops-card-actions">
+                  <CandidateComparison candidateId={c.id} />
                   <ReasonAction label="Same incident: merge" placeholder="Why are these the same incident? (recorded)" onSubmit={(note) => run('confirm', () => ops.confirmMatch(c.id, note))} />
                   <ReasonAction label="Different incidents" tone="neutral" placeholder="Why are these different? (recorded)" onSubmit={(note) => run('reject', () => ops.rejectMatch(c.id, note))} />
                 </div>

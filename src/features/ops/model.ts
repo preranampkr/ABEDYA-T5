@@ -476,14 +476,91 @@ export function incidentOfReport(s: Snapshot): Map<string, string> {
 // Timeline
 // ---------------------------------------------------------------------------
 
+export type TimelineKind = 'report' | 'membership' | 'event' | 'action' | 'order' | 'field_log' | 'message'
+  | 'decision' | 'status' | 'claim' | 'field' | 'dismissal' | 'notification' | 'picture'
 export interface TimelineEntry {
   at: string
-  kind: 'report' | 'membership' | 'event' | 'action' | 'order' | 'field_log' | 'message'
+  kind: TimelineKind
   title: string
   detail: string | null
   actor: string | null
   tone: 'neutral' | 'good' | 'warn' | 'bad'
   simulated: boolean
+  /** What came of it (e.g. executed, needs review, read). */
+  outcome?: string | null
+  /** Who approved, rejected or cancelled it, or that it is still waiting. */
+  approval?: string | null
+  /** The decision's stated reason. */
+  reason?: string | null
+  /** Why it failed, when it failed. */
+  failure?: string | null
+  /** The record it refers to (report, order or incident). */
+  ref?: string | null
+}
+
+/** Server-assembled history (public.ops_incident_history). */
+export interface HistoryItem {
+  at: string
+  kind: 'decision' | 'status' | 'claim' | 'field' | 'dismissal' | 'notification' | 'picture'
+  ref: string | null
+  actor: string | null
+  title: string
+  detail: string | null
+  outcome?: string | null
+  approval?: string | null
+  reason?: string | null
+  failure?: string | null
+}
+export interface PictureConflict { field: string; severity: 'hard' | 'soft'; statement: string; values: Array<{ reportId: string; value: unknown }> }
+export interface IncidentPicture {
+  incidentId: string
+  summary: string
+  reportCount: number
+  reporterCount: number
+  reports: Array<{ reportId: string; role: string; cause: string; linkedBy: string; score: number | null; whyLinked: string[]; verification: string; identityUnverified: boolean; createdAt: string }>
+  commonFindings: string[]
+  corroborated: Array<{ fact: string; reporters: number; reports: string[]; statement: string }>
+  conflicts: PictureConflict[]
+  unverifiedClaims: Array<{ claim: string; reports: string[]; statement: string }>
+  missing: string[]
+  confidence: { value: number; factors: Array<{ factor: string; delta: number; explanation: string }> }
+  reviewRequired: boolean
+  reviewReasons: string[]
+  computedAt: string
+  cause: string
+  versions: number
+}
+export interface IncidentHistory { incidentId: string; items: HistoryItem[]; picture: IncidentPicture | null }
+export interface ReportComparison {
+  agreements: string[]
+  conflicts: PictureConflict[]
+  hard: number
+  soft: number
+  incidentConflicts: PictureConflict[]
+}
+
+const HISTORY_TONE = (item: HistoryItem): TimelineEntry['tone'] => {
+  if (item.failure || item.outcome === 'failed') return 'bad'
+  if (item.kind === 'decision') return item.outcome === 'executed' ? 'good' : item.outcome === 'rejected' || item.outcome === 'cancelled' ? 'neutral' : 'warn'
+  if (item.kind === 'picture') return item.outcome === 'needs review' ? 'warn' : 'neutral'
+  if (item.kind === 'dismissal') return 'warn'
+  if (item.kind === 'field' && /blocked/.test(item.title)) return 'warn'
+  return 'neutral'
+}
+
+/**
+ * The full timeline: the client-side records (reports, memberships, orders, SANDESH messages,
+ * events) plus the server history (decisions with who decided, status changes, claims, field
+ * reports, dismissals, citizen notifications, NIRIKSHA pictures). With the server history, its
+ * decisions replace the client's plainer action entries.
+ */
+export function mergeTimeline(local: TimelineEntry[], history: IncidentHistory | null, simulated: boolean): TimelineEntry[] {
+  if (!history) return local
+  const server: TimelineEntry[] = history.items.map((item) => ({
+    at: item.at, kind: item.kind, title: item.title, detail: item.detail, actor: item.actor, tone: HISTORY_TONE(item), simulated,
+    outcome: item.outcome ?? null, approval: item.approval ?? null, reason: item.reason ?? null, failure: item.failure ?? null, ref: item.ref,
+  }))
+  return [...local.filter((e) => e.kind !== 'action'), ...server].sort((a, b) => b.at.localeCompare(a.at))
 }
 
 const EVENT_TITLE: Record<string, string> = {
@@ -532,7 +609,7 @@ export function buildTimeline(incident: IncidentView, events: EventRow[]): Timel
     for (const log of o.field_logs ?? []) entries.push({ at: log.at, kind: 'field_log', title: log.stage ? `Field update: ${log.stage.replace(/_/g, ' ')}` : 'Field log', detail: log.text, actor: log.by, tone: 'neutral', simulated: sim })
   }
   for (const m of incident.messages) {
-    entries.push({ at: m.published_at, kind: 'message', title: `SANDESH ${m.audience} message recorded (not delivered)`, detail: m.body, actor: m.composed_by === 'llm' ? 'SANDESH (LLM-composed)' : 'SANDESH (template)', tone: 'neutral', simulated: m.simulation_run_id !== null })
+    entries.push({ at: m.published_at, kind: 'message', title: m.audience === 'citizen' ? `SANDESH message recorded for ${m.report_id} (shown in the citizen's app; never emailed or texted)` : 'SANDESH public advisory recorded (not delivered)', detail: m.body, actor: m.composed_by === 'llm' ? 'SANDESH (LLM-composed)' : 'SANDESH (template)', tone: 'neutral', simulated: m.simulation_run_id !== null })
   }
   return entries.sort((a, b) => b.at.localeCompare(a.at))
 }

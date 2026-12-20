@@ -5,8 +5,10 @@ import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
-  ageLabel, buildTimeline, dismissalLabel, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
+  ageLabel, dismissalLabel, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
+import { CandidateComparison, ConflictPanel, IncidentTimeline } from './IncidentAnalysis'
+import { useIncidentHistory } from './useIncidentHistory'
 import { ActionStatusTag, Age, DecisionCard, DismissReportAction, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
 const PRIORITIES: Priority[] = ['critical', 'high', 'medium', 'low']
@@ -19,6 +21,8 @@ export default function IncidentWorkspace() {
   const { id = '' } = useParams()
   const { incidents, loadedAt, errors, snapshot } = useOps()
   const incident = incidents.find((i) => i.id === id)
+  // Decisions with who made them, status changes, claims, field reports, notifications and NIRIKSHA's picture.
+  const history = useIncidentHistory(id)
 
   if (loadedAt === null) return <div className="ops-page"><Panel title={`Incident ${id}`} loading /></div>
   if (!incident) {
@@ -51,6 +55,8 @@ export default function IncidentWorkspace() {
         </Panel>
       </div>
 
+      <ConflictPanel picture={history.history?.picture ?? null} loading={history.loading} error={history.error} />
+
       <div className="ops-grid ops-grid-2">
         <NirikshaPanel incident={incident} />
         <TatparPanel incident={incident} />
@@ -59,7 +65,7 @@ export default function IncidentWorkspace() {
         <RakshaPanel incident={incident} />
         <SandeshPanel incident={incident} />
       </div>
-      <TimelinePanel incident={incident} />
+      <IncidentTimeline incident={incident} history={history.history} error={history.error} />
     </div>
   )
 }
@@ -162,6 +168,7 @@ function NirikshaPanel({ incident }: { incident: IncidentView }) {
             </header>
             <p className="ops-muted">{reasonsText(c.reasons)}</p>
             <div className="ops-card-actions">
+              <CandidateComparison candidateId={c.id} />
               <ReasonAction label="Same incident: merge" placeholder="Why are these the same incident? (recorded)" onSubmit={(note) => run('confirm', () => ops.confirmMatch(c.id, note))} />
               <ReasonAction label="Different incidents" tone="neutral" placeholder="Why are these different? (recorded)" onSubmit={(note) => run('reject', () => ops.rejectMatch(c.id, note))} />
             </div>
@@ -363,34 +370,6 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
           </ul>
         </>
       )}
-    </Panel>
-  )
-}
-
-function TimelinePanel({ incident }: { incident: IncidentView }) {
-  const { snapshot } = useOps()
-  const [kind, setKind] = useState('all')
-  const entries = buildTimeline(incident, snapshot.events ?? []).filter((e) => kind === 'all' || e.kind === kind)
-  return (
-    <Panel title="Timeline" subtitle="Everything recorded about this incident, newest first" actions={
-      <label className="ops-filter"><span>Show</span>
-        <select value={kind} onChange={(e) => setKind(e.target.value)}>
-          {['all', 'report', 'membership', 'event', 'action', 'order', 'field_log', 'message'].map((k) => <option key={k} value={k}>{k.replace('_', ' ')}</option>)}
-        </select>
-      </label>
-    } empty={entries.length === 0} emptyText="Nothing recorded yet.">
-      <ol className="ops-timeline">
-        {entries.map((e, i) => (
-          <li key={`${e.at}-${i}`} className={`ops-tl-${e.tone}`}>
-            <Age at={e.at} />
-            <div>
-              <strong>{e.title}</strong> {e.simulated && <SimTag simulated />}
-              {e.actor && <span className="ops-muted"> · {e.actor}</span>}
-              {e.detail && <p className="ops-muted">{e.detail}</p>}
-            </div>
-          </li>
-        ))}
-      </ol>
     </Panel>
   )
 }

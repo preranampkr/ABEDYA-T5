@@ -76,7 +76,11 @@ export function EmailAccessCard({ onChanged }: { onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const refresh = useCallback(async () => setState(await emailAccessState()), [])
-  useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    let live = true
+    emailAccessState().then((s) => { if (live) setState(s) }).catch(() => {})
+    return () => { live = false }
+  }, [])
 
   if (!state || state.kind === 'unavailable') return null
 
