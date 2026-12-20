@@ -129,7 +129,7 @@ function mapAssessment(value: unknown): PriorityAssessment | null {
     })),
     unknownFactors: array(value.unknownFactors).filter((item): item is string => typeof item === 'string'),
     assessedAt: text(value.assessedAt),
-    algorithmVersion: 'medha-rules-v1',
+    algorithmVersion: text(value.algorithmVersion, 'medha-rules-v1'),
   }
 }
 
@@ -172,7 +172,7 @@ function requireSupabase() {
 }
 
 function requireLocalPreview() {
-  if (!isLocalPreviewEnabled()) throw new Error('MEDHA actions require an authenticated helper or local preview.')
+  if (!isLocalPreviewEnabled()) throw new Error('TATPAR actions require an authenticated helper or local preview.')
 }
 
 function appendLocalReview(reportId: string, action: MedhaReviewEvent['action'], note: string, relatedReportId?: string) {
@@ -345,17 +345,17 @@ export const medhaRepository = {
     const client = requireSupabase()
     const { data, error } = await client.rpc('get_medha_sena_handoff')
     if (error) throw error
-    if (!Array.isArray(data)) throw new Error('SENA handoff returned an invalid response.')
+    if (!Array.isArray(data)) throw new Error('RAKSHA handoff returned an invalid response.')
     return data.map((item) => {
-      if (!isRecord(item)) throw new Error('SENA handoff returned an invalid incident record.')
+      if (!isRecord(item)) throw new Error('RAKSHA handoff returned an invalid incident record.')
       const row = item
       const priority = text(row.effectivePriority)
       if (!['critical', 'high', 'medium', 'low'].includes(priority)) {
-        throw new Error(`SENA handoff returned an invalid priority for report ${text(row.id, 'unknown')}.`)
+        throw new Error(`RAKSHA handoff returned an invalid priority for report ${text(row.id, 'unknown')}.`)
       }
       const priorityProvenance = mapPriorityProvenance(row.priorityProvenance)
       if (!priorityProvenance) {
-        throw new Error(`SENA handoff did not include valid priority provenance for report ${text(row.id, 'unknown')}.`)
+        throw new Error(`RAKSHA handoff did not include valid priority provenance for report ${text(row.id, 'unknown')}.`)
       }
       const report = mapSanketReport(row)
       return {

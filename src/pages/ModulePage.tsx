@@ -11,6 +11,7 @@ const SanketPage = lazy(() => import('../features/sanket/SanketPage'))
 const MedhaPage = lazy(() => import('../features/medha/MedhaPage'))
 const SenaPage = lazy(() => import('../features/sena/SenaPage'))
 const PunarjeevPage = lazy(() => import('../features/punarjeev/PunarjeevPage'))
+const AgentsPage = lazy(() => import('../features/agents/AgentsPage'))
 
 interface ModulePageProps {
   role: WorkspaceRole
@@ -23,7 +24,7 @@ function ModulePage({ role, moduleId }: ModulePageProps) {
   if (!module) return <Navigate to={`/${role}/dashboard`} replace />
   if (moduleId === 'drishti') {
     return (
-      <Suspense fallback={<div className="drishti-loading" role="status">Loading DRISHTI geospatial workspace…</div>}>
+      <Suspense fallback={<div className="drishti-loading" role="status">Loading NIRIKSHA geospatial workspace…</div>}>
         <DrishtiPage role={role} />
       </Suspense>
     )
@@ -39,7 +40,7 @@ function ModulePage({ role, moduleId }: ModulePageProps) {
 
   if (moduleId === 'medha') {
     return (
-      <Suspense fallback={<div className="drishti-loading" role="status">Loading MEDHA incident intelligence…</div>}>
+      <Suspense fallback={<div className="drishti-loading" role="status">Loading TATPAR incident intelligence…</div>}>
         <MedhaPage />
       </Suspense>
     )
@@ -47,8 +48,16 @@ function ModulePage({ role, moduleId }: ModulePageProps) {
 
   if (moduleId === 'sena') {
     return (
-      <Suspense fallback={<div className="drishti-loading" role="status">Loading SENA response coordination…</div>}>
+      <Suspense fallback={<div className="drishti-loading" role="status">Loading RAKSHA response coordination…</div>}>
         <SenaPage />
+      </Suspense>
+    )
+  }
+
+  if (moduleId === 'agents') {
+    return (
+      <Suspense fallback={<div className="drishti-loading" role="status">Loading agent orchestrator…</div>}>
+        <AgentsPage />
       </Suspense>
     )
   }

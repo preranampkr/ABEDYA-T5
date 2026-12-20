@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { createSenaHandler } from '../api/sena/index.ts'
 import { createTestDb } from './support/supabaseTestDb.mjs'
 
@@ -22,7 +23,8 @@ function request(method, body) {
   const req = new EventEmitter()
   req.method = method
   req.url = '/api/sena'
-  req.headers = { host: 'abhedya.test', authorization: 'Bearer test' }
+  // Every request carries its own Idempotency-Key, which dispatch now requires.
+  req.headers = { host: 'abhedya.test', authorization: 'Bearer test', 'idempotency-key': `test-${randomUUID()}` }
   if (body !== undefined) req.body = body
   return req
 }
@@ -81,12 +83,39 @@ test('dispatch commits through the RPC and advances a report that is under revie
   assert.equal(report.status, 'in_progress')
 })
 
-test('dispatch reports, instead of hiding, a SANKET report it could not advance', async () => {
+test('dispatch advances a verified but still submitted report to in_progress', async () => {
   const incident = await verifiedIncident() // still "submitted"
   const { status, body } = await call(t.clientFor(helper), 'POST', dispatchBody(incident, await t.createUnit()))
   assert.equal(status, 201)
-  assert.equal(body.warnings.length, 1)
-  assert.equal(body.warnings[0].code, 'sanket_status_unchanged')
+  assert.deepEqual(body.warnings, [])
+  assert.equal(body.incidentStatus, 'in_progress')
+  const [report] = await t.query('select status from public.sanket_reports where id = $1', [incident])
+  assert.equal(report.status, 'in_progress')
+})
+
+test('PATCH resolved resolves order, unit and report together', async () => {
+  const incident = await verifiedIncident()
+  const unitId = await t.createUnit()
+  const client = t.clientFor(helper)
+  assert.equal((await call(client, 'POST', dispatchBody(incident, unitId))).status, 201)
+
+  const { status, body } = await call(client, 'PATCH', {
+    incidentId: incident, status: 'resolved', note: 'Family evacuated', outcome: { rescuedCount: 4 },
+  })
+  assert.equal(status, 200)
+  assert.equal(body.order.status, 'resolved')
+  assert.equal(body.order.outcome.rescuedCount, 4)
+  assert.equal(body.incidentStatus, 'resolved')
+  assert.deepEqual(body.warnings, [])
+
+  const [unit] = await t.query('select status, assigned_incident_id from public.sena_response_units where id = $1', [unitId])
+  assert.deepEqual(unit, { status: 'available', assigned_incident_id: null })
+  const [report] = await t.query('select status from public.sanket_reports where id = $1', [incident])
+  assert.equal(report.status, 'resolved')
+
+  const again = await call(client, 'PATCH', { incidentId: incident, status: 'resolved' })
+  assert.equal(again.status, 409)
+  assert.equal(again.body.code, 'no_active_dispatch')
 })
 
 test('structured RPC rejections map to HTTP status codes', async () => {
@@ -160,23 +189,49 @@ test('Supabase errors returned by rpc() are surfaced, not swallowed', async () =
   assert.equal((await call(malformed, 'POST', dispatchBody('SNK-1', 'UNIT-1'))).status, 502)
 })
 
-test('a failed SANKET sync after a committed dispatch is returned as a warning', async () => {
+test('stage changes and field logs go through their RPCs, and closed orders are refused', async () => {
+  const incident = await verifiedIncident()
+  const unitId = await t.createUnit()
+  const client = t.clientFor(helper)
+  assert.equal((await call(client, 'POST', dispatchBody(incident, unitId))).status, 201)
+
+  const stage = await call(client, 'PATCH', { incidentId: incident, status: 'en_route', note: 'Boats launched', updatedBy: 'Spoofed' })
+  assert.equal(stage.status, 200)
+  assert.equal(stage.body.order.status, 'en_route')
+  assert.equal(stage.body.order.fieldLogs.at(-1).by, 'Helper Asha', 'author comes from the profile')
+
+  const log = await call(client, 'POST', { action: 'log', incidentId: incident, text: 'Water rising at the bridge', by: 'Spoofed' })
+  assert.equal(log.status, 200)
+  assert.equal(log.body.entry.by, 'Helper Asha')
+  assert.equal(log.body.entry.stage, 'en_route')
+
+  assert.equal((await call(client, 'PATCH', { incidentId: incident, status: 'resolved', note: 'Done' })).status, 200)
+  const reopen = await call(client, 'PATCH', { incidentId: incident, status: 'en_route' })
+  assert.equal(reopen.status, 409)
+  assert.equal(reopen.body.code, 'order_closed')
+  const lateLog = await call(client, 'POST', { action: 'log', incidentId: incident, text: 'Late note' })
+  assert.equal(lateLog.status, 409)
+  assert.equal(lateLog.body.code, 'order_closed')
+})
+
+test('dispatch makes no follow-up SANKET calls after the RPC', async () => {
   const order = {
     id: 'DSP-ABC', incident_id: 'SNK-1', unit_id: 'UNIT-1', unit_name: 'Unit One', status: 'dispatched',
     priority: 'high', mission_brief: 'x', dispatched_at: 'now', updated_at: 'now', assigned_by: 'Helper Asha',
     field_logs: [], outcome: null,
   }
+  const calls = []
   const db = {
-    rpc: async (name) =>
-      name === 'sena_commit_assignment'
-        ? { data: { ok: true, order, incidentStatus: 'under_review' }, error: null }
-        : { data: null, error: { message: 'A report must be under review before it can be assigned', code: 'P0001' } },
+    rpc: async (name) => {
+      calls.push(name)
+      return { data: { ok: true, order, incidentStatus: 'in_progress' }, error: null }
+    },
   }
   const { status, body } = await call(db, 'POST', dispatchBody('SNK-1', 'UNIT-1'))
   assert.equal(status, 201)
-  assert.deepEqual(body.warnings, [
-    { code: 'sanket_sync_failed', step: 'assign_sanket_report', message: 'A report must be under review before it can be assigned' },
-  ])
+  assert.deepEqual(calls, ['ops_dispatch'], 'dispatch goes through the idempotent wrapper only')
+  assert.equal(body.incidentStatus, 'in_progress')
+  assert.deepEqual(body.warnings, [])
 })
 
 test('request validation errors return 400 with a code', async () => {
@@ -195,4 +250,18 @@ test('request validation errors return 400 with a code', async () => {
   const badJson = await call(db, 'POST', '{not json')
   assert.equal(badJson.status, 400)
   assert.equal(badJson.body.code, 'invalid_body')
+})
+
+test('a unit from another dataset is refused with 409 dataset_mismatch, not a server error', async () => {
+  const incident = await t.createReport(victim, { summary: '[STG] Dataset check' })
+  await t.moveReportToReview(helper, incident)
+  await t.verifyReport(helper, incident)
+  const liveUnit = await t.createUnit()
+
+  const { status, body } = await call(t.clientFor(helper), 'POST', { ...dispatchBody(incident, liveUnit), datasetMode: 'qa' })
+  assert.equal(status, 409, JSON.stringify(body))
+  assert.equal(body.code, 'dataset_mismatch')
+  assert.match(body.error ?? body.message ?? '', /live data and cannot serve a test fixture incident/)
+  const [unit] = await t.query('select status from public.sena_response_units where id = $1', [liveUnit])
+  assert.equal(unit.status, 'available')
 })

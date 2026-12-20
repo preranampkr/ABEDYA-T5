@@ -93,7 +93,11 @@ function AdminUsersPage() {
       <main className="role-page content-width">
         <div className="section-heading">
           <div><p className="eyebrow">ADMINISTRATION / ACCESS CONTROL</p><h1>Helper applications</h1></div>
-          <Button className="button button-outline button-small" variant="outline" size="sm" onClick={() => void loadApplications()}>Refresh</Button>
+          <div>
+            <Button className="button button-small" size="sm" onClick={() => navigate('/ops')}>Operations workspace</Button>
+            <Button className="button button-outline button-small" variant="outline" size="sm" onClick={() => navigate('/admin/agents')}>Agent orchestrator</Button>
+            <Button className="button button-outline button-small" variant="outline" size="sm" onClick={() => void loadApplications()}>Refresh</Button>
+          </div>
         </div>
         {loading && <p role="status">Loading applications…</p>}
         {error && <p className="form-message auth-error" role="alert">{error}</p>}

@@ -12,6 +12,10 @@ This guide prepares a **separate, non-production Supabase project** for manual v
 4. `20261105000200_medha_priority_authority.sql`
 5. `20261112000100_sena_punarjeev_backend.sql`
 6. `20261218000100_sena_dispatch_integrity.sql` (preflight checks and verification in [SENA_DISPATCH.md](./SENA_DISPATCH.md))
+7. `20261219000100_sena_sanket_lifecycle_sync.sql` (SANKET report follows SENA dispatch and resolve; see [SENA_DISPATCH.md](./SENA_DISPATCH.md#sanket-lifecycle))
+8. `20261220000100_sena_rpc_only_writes.sql` (stage changes and field logs move to RPCs; direct UPDATE on SENA tables revoked; see [SENA_DISPATCH.md](./SENA_DISPATCH.md#rpc-only-writes))
+9. `20261220000200_autonomy_core.sql` (agent and system actors in audit records, simulation tagging, internal core functions behind the existing RPCs; see [docs/AGENTS.md](../docs/AGENTS.md))
+10. `20261220000300_autonomy_runtime.sql` (the four agents, execution policies, event store, orchestrator routes, task queue, executor and service-only simulation functions; see [docs/AGENTS.md](../docs/AGENTS.md))
 
 Install the Supabase CLI locally if needed, from the repository root:
 

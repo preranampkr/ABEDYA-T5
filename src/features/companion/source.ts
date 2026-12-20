@@ -1,0 +1,45 @@
+import { createContext, useContext } from 'react'
+import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
+
+/**
+ * Where the companion screens get their data. `live` is the authenticated API
+ * (/api/companion); `demo` is an in-browser simulation that never makes a network
+ * call (practice only). The screens are identical; only the source differs.
+ */
+export interface CompanionSource {
+  kind: 'live' | 'demo'
+  /** 'public': an anonymous reporting session, never the main ABHEDYA sign-in. */
+  audience?: 'public'
+  /** How often trackers and lists refresh. */
+  pollMs: number
+  serviceStatus(): Promise<ServiceStatus>
+  health(): Promise<Health>
+  context(p: { lat?: number | null; lng?: number | null; locality: string; district: string }): Promise<AreaContext>
+  myReports(): Promise<MyReport[]>
+  /** In-app notifications about the citizen's own reports (live sources only). */
+  notifications?(): Promise<NotificationFeed>
+  markNotificationsRead?(ids: number[] | null): Promise<{ marked: number }>
+  assignments(mode: DatasetMode): Promise<Assignment[]>
+  /** Dispatched incidents no responder holds yet. */
+  openIncidents(mode: DatasetMode): Promise<Assignment[]>
+  claim(reportId: string, datasetMode: DatasetMode): Promise<{ reportId: string; orderId: string; alreadyYours: boolean; replayed: boolean }>
+  submitReport(report: ReportDraft): Promise<{ reportId: string; status: string; requestHash: string; identity?: 'unverified' | 'account'; replayed: boolean }>
+  fieldUpdate(u: {
+    incidentId: string
+    expectedOrderId: string
+    status: FieldStatus | null
+    note?: string
+    rescuedCount?: number
+    supplies?: Partial<Record<SupplyItem, number>>
+    expectedSuppliesVersion?: number
+    datasetMode: DatasetMode
+  }): Promise<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number; replayed: boolean }>
+}
+
+export const CompanionSourceContext = createContext<CompanionSource | null>(null)
+
+export function useCompanionSource(): CompanionSource {
+  const source = useContext(CompanionSourceContext)
+  if (!source) throw new Error('Companion screens need a CompanionSourceContext provider.')
+  return source
+}

@@ -410,7 +410,7 @@ function DashboardLayout({ role, title, description, eyebrow, wide = false, hide
                             gap: '5px',
                           }}
                         >
-                          DRISHTI RADAR
+                          NIRIKSHA RADAR
                         </Link>
 
                         <Link
@@ -429,7 +429,7 @@ function DashboardLayout({ role, title, description, eyebrow, wide = false, hide
                             gap: '5px',
                           }}
                         >
-                          SENA MOBILIZE
+                          RAKSHA MOBILIZE
                         </Link>
 
                         <a

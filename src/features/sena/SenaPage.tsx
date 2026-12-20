@@ -154,7 +154,7 @@ export default function SenaPage() {
     return fetchSenaData()
       .then(applyData)
       .catch((err) => {
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to load SENA response data')
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to load RAKSHA response data')
       })
       .finally(() => {
         setIsRefreshing(false)
@@ -170,7 +170,7 @@ export default function SenaPage() {
       })
       .catch((err) => {
         if (!active) return
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to load SENA response data')
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to load RAKSHA response data')
       })
     return () => {
       active = false
@@ -262,7 +262,7 @@ export default function SenaPage() {
         unitId: selectedUnitId,
         priority: selectedIncident.priority,
         missionBrief: missionBrief.trim(),
-        assignedBy: 'SENA Duty Officer',
+        assignedBy: 'RAKSHA Duty Officer',
       })
 
       setActionSuccess(`Unit dispatched successfully under order #${order.id}`)
@@ -295,7 +295,7 @@ export default function SenaPage() {
       await senaRepository.updateStage({
         incidentId: selectedIncident.id,
         status: nextStatus,
-        updatedBy: 'SENA Duty Officer',
+        updatedBy: 'RAKSHA Duty Officer',
         note: statusNotes[nextStatus],
         outcome:
           nextStatus === 'resolved'
@@ -335,7 +335,7 @@ export default function SenaPage() {
   const handleExportDeployment = () => {
     const summary = {
       generatedAt: new Date().toISOString(),
-      commandAuthority: 'ABHEDYA SENA Tactical Command',
+      commandAuthority: 'ABHEDYA RAKSHA Tactical Command',
       activeIncidents: incidents.map((i) => ({
         id: i.id,
         priority: i.priority,
@@ -366,9 +366,9 @@ export default function SenaPage() {
   return (
     <DashboardLayout
       role="helper"
-      title="SENA"
+      title="RAKSHA"
       description="Incident review, response dispatch, and field operation coordination."
-      eyebrow="HELPER WORKSPACE / SENA RESPONSE COMMAND"
+      eyebrow="HELPER WORKSPACE / RAKSHA RESPONSE COMMAND"
       wide
       hidePageHeader
     >
@@ -376,7 +376,7 @@ export default function SenaPage() {
         {/* Topbar */}
         <section className="sena-topbar">
           <div>
-            <h2>SENA Tactical Response Command</h2>
+            <h2>RAKSHA Tactical Response Command</h2>
             <p>
               Authoritative dispatch and operational coordination for verified SANKET incidents.
             </p>
@@ -967,7 +967,7 @@ export default function SenaPage() {
                             await senaRepository.addLog(
                               selectedIncident.id,
                               'AIRLIFT EXTRACTION REQUESTED: Aerial support / Coast Guard evacuation tasked.',
-                              'SENA Duty Officer',
+                              'RAKSHA Duty Officer',
                             )
                             setActionSuccess('AIRLIFT EXTRACTION REQUESTED & logged to mission timeline.')
                             await loadData()

@@ -1,8 +1,22 @@
 import { createBrowserRouter } from 'react-router-dom'
 import RequireRole from '../components/RequireRole'
 import {
+  AdminOps,
   AdminUsersPage,
+  CommandCentre,
+  IncidentWorkspace,
+  NirikshaOps,
+  OpsLayout,
+  OrchestratorOps,
+  RakshaOps,
+  SandeshOps,
+  TatparOps,
+  AgentsPage,
   AuthPage,
+  CompanionApp,
+  CompanionDemo,
+  CompanionPublicVictim,
+  CompanionSelect,
   DashboardPage,
   LandingPage,
   ModulePage,
@@ -32,7 +46,39 @@ export const router = createBrowserRouter([
   { path: '/helper/sanket', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="sanket" /></RequireRole> },
   { path: '/helper/medha', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="medha" /></RequireRole> },
   { path: '/helper/sena', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="sena" /></RequireRole> },
+  { path: '/helper/agents', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="agents" /></RequireRole> },
   { path: '/helper/punarjeev', element: <RequireRole role="helper"><ModulePage role="helper" moduleId="punarjeev" /></RequireRole> },
   { path: '/admin/users', element: <RequireRole role="admin"><AdminUsersPage /></RequireRole> },
+  // Admins cannot open /helper/* routes, so the orchestrator's admin controls live here.
+  { path: '/admin/agents', element: <RequireRole role="admin"><AgentsPage /></RequireRole> },
+  // ABHEDYA Companion: a separate application from the Command Centre, with its own
+  // navigation, on the same backend records.
+  // - /companion/victim: public reporting without registration, through an anonymous
+  //   (unverified) session; the database limits and validates every report.
+  // - /companion/responder: signed-in responders and administrators only.
+  // - /companion/live: the signed-in companion for any account; mode follows the role.
+  // - /companion/practice/*: the simulated walkthrough, in the browser only.
+  { path: '/companion', element: <CompanionSelect /> },
+  { path: '/companion/victim', element: <CompanionPublicVictim /> },
+  { path: '/companion/responder', element: <RequireRole role={['helper', 'admin']}><CompanionApp /></RequireRole> },
+  { path: '/companion/live', element: <RequireRole role={['victim', 'helper', 'admin']}><CompanionApp /></RequireRole> },
+  { path: '/companion/practice/victim', element: <CompanionDemo mode="victim" /> },
+  { path: '/companion/practice/responder', element: <CompanionDemo mode="responder" /> },
+  {
+    // Integrated operations workspace. Helpers and administrators only; every page
+    // reads through RLS and staff-only RPCs, and writes through authorised paths.
+    path: '/ops',
+    element: <RequireRole role={['helper', 'admin']}><OpsLayout /></RequireRole>,
+    children: [
+      { index: true, element: <CommandCentre /> },
+      { path: 'incidents/:id', element: <IncidentWorkspace /> },
+      { path: 'niriksha', element: <NirikshaOps /> },
+      { path: 'tatpar', element: <TatparOps /> },
+      { path: 'raksha', element: <RakshaOps /> },
+      { path: 'sandesh', element: <SandeshOps /> },
+      { path: 'orchestrator', element: <OrchestratorOps /> },
+      { path: 'admin', element: <AdminOps /> },
+    ],
+  },
   { path: '*', element: <NotFoundPage /> },
 ])

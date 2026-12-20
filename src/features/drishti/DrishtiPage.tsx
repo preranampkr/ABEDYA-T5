@@ -528,14 +528,14 @@ function DrishtiPage({ role }: { role: 'victim' | 'helper' }) {
   }
 
   return (
-    <DashboardLayout role={role} title="DRISHTI" description="Environmental intelligence and flood monitoring" wide hidePageHeader>
+    <DashboardLayout role={role} title="NIRIKSHA" description="Environmental intelligence and flood monitoring" wide hidePageHeader>
       <div className="drishti-workspace">
         <header className="drishti-header">
           <div className="drishti-heading">
             <div className="drishti-heading-mark"><Waves size={19} aria-hidden="true" /></div>
             <div>
               <div className="drishti-heading-eyebrow">ENVIRONMENTAL INTELLIGENCE / FLOOD MONITORING</div>
-              <h1>DRISHTI <span>Udupi District · Karnataka</span></h1>
+              <h1>NIRIKSHA <span>Udupi District · Karnataka</span></h1>
             </div>
           </div>
           <div className="drishti-header-status">
@@ -599,7 +599,7 @@ function DrishtiPage({ role }: { role: 'victim' | 'helper' }) {
 
             <section className="drishti-control-section">
               <SectionHeading icon={Activity} title="Sections" index="02" />
-              <nav className="drishti-section-nav" aria-label="DRISHTI sections">
+              <nav className="drishti-section-nav" aria-label="NIRIKSHA sections">
                 {sections.map((section) => {
                   const Icon = section.icon
                   return (

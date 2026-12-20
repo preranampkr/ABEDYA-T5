@@ -17,7 +17,8 @@ export interface PriorityAssessment {
   factors: PriorityFactor[]
   unknownFactors: string[]
   assessedAt: string
-  algorithmVersion: 'medha-rules-v1'
+  /** medha-rules-v1 (report only) or medha-rules-v2 (also field evidence), as stored by the server. */
+  algorithmVersion: string
 }
 
 export interface DuplicateCandidate {

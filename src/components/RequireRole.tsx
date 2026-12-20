@@ -69,14 +69,17 @@ function CompleteProfile({ onComplete }: { onComplete: () => Promise<void> }) {
   )
 }
 
-export default function RequireRole({ role, children }: { role: UserRole; children: ReactNode }) {
+/** `role` may list several roles; the account's role must be one of them. */
+export default function RequireRole({ role, children }: { role: UserRole | UserRole[]; children: ReactNode }) {
   const location = useLocation()
   const auth = useAuth()
+  const allowed = Array.isArray(role) ? role : [role]
 
   if (auth.loading) return <div className="drishti-loading" role="status">Restoring your ABHEDYA session…</div>
   if (!auth.session) {
     if (!auth.configured && isLocalPreviewEnabled()) return children
-    const loginRole = role === 'admin' ? 'victim' : role
+    // A route that lists citizens first (the companion) sends visitors to the citizen login.
+    const loginRole = allowed[0] !== 'victim' && allowed.includes('helper') ? 'helper' : 'victim'
     return <Navigate to={`/${loginRole}/login`} replace state={{ from: location }} />
   }
   if (!auth.configured) {
@@ -94,7 +97,7 @@ export default function RequireRole({ role, children }: { role: UserRole; childr
   if (!auth.profile.display_name?.trim()) {
     return <CompleteProfile onComplete={async () => { await auth.refreshProfile() }} />
   }
-  if (role === 'helper' && auth.profile.role !== 'helper') {
+  if (allowed.includes('helper') && !allowed.includes(auth.profile.role)) {
     if (auth.helperApplicationStatus === 'pending') {
       return <AccessMessage title="Helper application pending">Your account remains in the victim workspace until an administrator approves your helper application.</AccessMessage>
     }
@@ -102,7 +105,7 @@ export default function RequireRole({ role, children }: { role: UserRole; childr
       return <AccessMessage title="Helper application not approved">Your application was not approved. You can continue to use the victim workspace.</AccessMessage>
     }
   }
-  if (auth.profile.role !== role) {
+  if (!allowed.includes(auth.profile.role)) {
     const destination = auth.profile.role === 'admin'
       ? '/admin/users'
       : auth.profile.role === 'helper' ? '/helper/dashboard' : '/victim/dashboard'

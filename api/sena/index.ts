@@ -7,6 +7,7 @@ import {
   type ActiveUserRole,
   type AuthenticatedContext,
 } from '../_lib/server.ts'
+import { markReplay, readIdempotencyKey } from '../_lib/idempotency.ts'
 
 interface DbUnitRow {
   id: string
@@ -61,6 +62,9 @@ interface DispatchRpcResult {
   order?: DbDispatchRow
   previousOrder?: DbDispatchRow
   incidentStatus?: string
+  replayed?: boolean
+  requestHash?: string
+  entry?: Record<string, unknown>
 }
 
 export interface SenaWarning {
@@ -98,12 +102,19 @@ export const DISPATCH_ERROR_STATUS: Record<string, number> = {
   unit_unavailable: 409,
   no_active_dispatch: 409,
   stale_order: 409,
+  order_closed: 409,
+  idempotency_key_reused: 409,
+  dataset_mismatch: 409,
+  idempotency_key_required: 400,
+  invalid_idempotency_key: 400,
 }
 
 class SenaRequestError extends Error {
   readonly statusCode: number
   readonly code: string
   readonly details?: unknown
+  /** Set when an idempotent request replayed a stored refusal. */
+  replayed?: boolean
 
   constructor(statusCode: number, code: string, message: string, details?: unknown) {
     super(message)
@@ -162,18 +173,25 @@ function databaseError(step: string, error: SupabaseErrorLike): SenaRequestError
   if (error.code === '42501') {
     return new SenaRequestError(403, 'forbidden', `Permission denied during ${step}.`)
   }
+  // A unit from another dataset (live, staging test or simulation run): refused by the
+  // sena_dispatch_orders_scope_guard trigger, whatever path created the order.
+  if (error.code === 'AB409') {
+    return new SenaRequestError(409, 'dataset_mismatch', error.message)
+  }
   return new SenaRequestError(500, 'database_error', `SENA ${step} failed: ${error.message}`, {
     dbCode: error.code ?? null,
   })
 }
 
-function warningFrom(step: string, error: SupabaseErrorLike): SenaWarning {
-  return { code: 'sanket_sync_failed', step, message: error.message }
-}
-
 async function callDispatchRpc(
   auth: AuthenticatedContext,
-  fn: 'sena_commit_assignment' | 'sena_reassign_unit',
+  fn:
+    | 'sena_commit_assignment'
+    | 'ops_dispatch'
+    | 'sena_reassign_unit'
+    | 'sena_resolve_dispatch'
+    | 'sena_update_dispatch_stage'
+    | 'sena_append_field_log',
   args: Record<string, unknown>,
 ): Promise<DispatchRpcResult> {
   const { data, error } = await auth.db.rpc(fn, args)
@@ -185,73 +203,16 @@ async function callDispatchRpc(
   }
   if (!result.ok) {
     const code = result.code ?? 'dispatch_failed'
-    throw new SenaRequestError(
+    const refusal = new SenaRequestError(
       DISPATCH_ERROR_STATUS[code] ?? 400,
       code,
       result.message ?? 'Dispatch request was rejected.',
       result.details,
     )
+    if (typeof result.replayed === 'boolean') refusal.replayed = result.replayed
+    throw refusal
   }
   return result
-}
-
-/**
- * Advances the SANKET report lifecycle after a committed dispatch. The dispatch itself is
- * already committed, so failures here are reported as warnings rather than discarded.
- */
-async function syncSanketAfterDispatch(
-  auth: AuthenticatedContext,
-  incidentId: string,
-  incidentStatus: string | undefined,
-  order: DbDispatchRow,
-): Promise<SenaWarning[]> {
-  const warnings: SenaWarning[] = []
-  let status = incidentStatus
-
-  if (status === 'under_review') {
-    const { error } = await auth.db.rpc('assign_sanket_report', {
-      p_report_id: incidentId,
-      p_helper_id: null,
-      p_note: `Dispatched ${order.unit_name} under SENA order ${order.id}`,
-    })
-    if (error) {
-      warnings.push(warningFrom('assign_sanket_report', error as SupabaseErrorLike))
-      return warnings
-    }
-    status = 'assigned'
-  }
-
-  if (status === 'assigned') {
-    const { error } = await auth.db.rpc('transition_sanket_report', {
-      p_report_id: incidentId,
-      p_to_status: 'in_progress',
-      p_note: `SENA order ${order.id} active`,
-    })
-    if (error) warnings.push(warningFrom('transition_sanket_report', error as SupabaseErrorLike))
-    return warnings
-  }
-
-  if (status === 'submitted' || status === 'incoming') {
-    warnings.push({
-      code: 'sanket_status_unchanged',
-      step: 'assign_sanket_report',
-      message: `SANKET report is "${status}"; it must be under review before it can be assigned, so its status was not advanced.`,
-    })
-  }
-  return warnings
-}
-
-async function findCurrentOrder(auth: AuthenticatedContext, incidentId: string): Promise<DbDispatchRow | null> {
-  const { data, error } = await auth.db
-    .from('sena_dispatch_orders')
-    .select('*')
-    .eq('incident_id', incidentId)
-    .neq('status', 'reassigned')
-    .order('dispatched_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  if (error) throw databaseError('dispatch lookup', error as SupabaseErrorLike)
-  return (data as DbDispatchRow | null) ?? null
 }
 
 function requiredString(body: Record<string, unknown>, key: string): string {
@@ -278,30 +239,20 @@ async function handleGet(auth: AuthenticatedContext, res: ServerResponse) {
 async function handleLog(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
   const incidentId = requiredString(body, 'incidentId')
   const text = requiredString(body, 'text')
-  const by = requiredString(body, 'by') || auth.displayName
   if (!incidentId || !text) {
     throw new SenaRequestError(400, 'invalid_input', 'incidentId and text are required to append a field log.')
   }
 
-  const row = await findCurrentOrder(auth, incidentId)
-  if (!row) throw new SenaRequestError(404, 'no_active_dispatch', `No dispatch order found for ${incidentId}.`)
-
-  const nextEntry = {
-    id: `${row.id}-log-${(row.field_logs?.length ?? 0) + 1}`,
-    at: new Date().toISOString(),
-    by,
-    text,
-    stage: row.status,
-  }
-  const { error } = await auth.db
-    .from('sena_dispatch_orders')
-    .update({ field_logs: [...(row.field_logs ?? []), nextEntry], updated_at: nextEntry.at })
-    .eq('id', row.id)
-  if (error) throw databaseError('field log update', error as SupabaseErrorLike)
-  sendJson(res, 200, { entry: nextEntry })
+  // Appended under a row lock by the RPC; the author is the caller's profile name.
+  const result = await callDispatchRpc(auth, 'sena_append_field_log', {
+    p_incident_id: incidentId,
+    p_text: text,
+    p_expected_order_id: requiredString(body, 'expectedOrderId') || null,
+  })
+  sendJson(res, 200, { entry: result.entry })
 }
 
-async function handleDispatch(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
+async function handleDispatch(auth: AuthenticatedContext, req: IncomingMessage, body: Record<string, unknown>, res: ServerResponse) {
   const incidentId = requiredString(body, 'incidentId')
   const unitId = requiredString(body, 'unitId')
   const missionBrief = requiredString(body, 'missionBrief')
@@ -312,15 +263,29 @@ async function handleDispatch(auth: AuthenticatedContext, body: Record<string, u
 
   // The dispatcher's name is taken from their profile inside the RPC; a client-supplied
   // assignedBy label is no longer trusted.
-  const result = await callDispatchRpc(auth, 'sena_commit_assignment', {
+  // An Idempotency-Key is required: a retry returns the first order (or the first refusal)
+  // instead of dispatching again, and the dataset mode stops a live screen dispatching test
+  // or replay records. Concurrent dispatches are serialised by the row locks and unique
+  // indexes in sena_commit_assignment.
+  const key = readIdempotencyKey(req, body)
+  if (!key.ok) throw new SenaRequestError(400, key.code, key.message)
+  const result = await callDispatchRpc(auth, 'ops_dispatch', {
+    p_idempotency_key: key.key,
     p_incident_id: incidentId,
     p_unit_id: unitId,
     p_priority: priority,
     p_mission_brief: missionBrief,
+    p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
   })
-  const order = result.order as DbDispatchRow
-  const warnings = await syncSanketAfterDispatch(auth, incidentId, result.incidentStatus, order)
-  sendJson(res, 201, { order: mapDispatch(order), warnings })
+  // The RPC advances the SANKET report in the same transaction, so there is nothing
+  // left to sync here. warnings stays in the response for client compatibility.
+  markReplay(res, result.replayed === true, result.requestHash)
+  sendJson(res, result.replayed === true ? 200 : 201, {
+    order: mapDispatch(result.order as DbDispatchRow),
+    incidentStatus: result.incidentStatus,
+    replayed: result.replayed === true,
+    warnings: [] as SenaWarning[],
+  })
 }
 
 async function handleReassign(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
@@ -350,7 +315,6 @@ async function handleStage(auth: AuthenticatedContext, body: Record<string, unkn
   const incidentId = requiredString(body, 'incidentId')
   const status = requiredString(body, 'status')
   const note = requiredString(body, 'note')
-  const updatedBy = requiredString(body, 'updatedBy') || auth.displayName
   const outcomeInput =
     body.outcome && typeof body.outcome === 'object' ? (body.outcome as Record<string, unknown>) : null
 
@@ -361,60 +325,29 @@ async function handleStage(auth: AuthenticatedContext, body: Record<string, unkn
     throw new SenaRequestError(400, 'invalid_input', `Unsupported dispatch stage "${status}".`)
   }
 
-  const row = await findCurrentOrder(auth, incidentId)
-  if (!row) throw new SenaRequestError(404, 'no_active_dispatch', `No dispatch found for incident ${incidentId}.`)
-
-  const now = new Date().toISOString()
-  const logEntry = {
-    id: `${row.id}-log-${(row.field_logs?.length ?? 0) + 1}`,
-    at: now,
-    by: updatedBy,
-    text: note || `Stage transitioned to ${status}`,
-    stage: status,
-  }
-  const nextOutcome =
-    status === 'resolved'
-      ? {
-          rescuedCount: typeof outcomeInput?.rescuedCount === 'number' ? outcomeInput.rescuedCount : 0,
-          assistedCount: typeof outcomeInput?.assistedCount === 'number' ? outcomeInput.assistedCount : 0,
-          notes: (typeof outcomeInput?.notes === 'string' && outcomeInput.notes.trim()) || note,
-          completedAt: now,
-        }
-      : row.outcome
-
-  const { data: updated, error: updateErr } = await auth.db
-    .from('sena_dispatch_orders')
-    .update({
-      status,
-      updated_at: now,
-      field_logs: [...(row.field_logs ?? []), logEntry],
-      outcome: nextOutcome,
-    })
-    .eq('id', row.id)
-    .select()
-    .single()
-  if (updateErr) throw databaseError('stage update', updateErr as SupabaseErrorLike)
-
-  const warnings: SenaWarning[] = []
   if (status === 'resolved') {
-    const { error: unitErr } = await auth.db
-      .from('sena_response_units')
-      .update({ status: 'available', assigned_incident_id: null, updated_at: now })
-      .eq('id', row.unit_id)
-      .eq('assigned_incident_id', incidentId)
-    if (unitErr) {
-      warnings.push({ code: 'unit_release_failed', step: 'unit release', message: unitErr.message })
-    }
-
-    const { error: transitionErr } = await auth.db.rpc('transition_sanket_report', {
-      p_report_id: incidentId,
-      p_to_status: 'resolved',
-      p_note: note || 'Mission resolved by SENA',
+    // One transaction: order resolved, unit released, SANKET report resolved.
+    const result = await callDispatchRpc(auth, 'sena_resolve_dispatch', {
+      p_incident_id: incidentId,
+      p_note: note || null,
+      p_outcome: outcomeInput,
+      p_expected_order_id: requiredString(body, 'expectedOrderId') || null,
     })
-    if (transitionErr) warnings.push(warningFrom('transition_sanket_report', transitionErr as SupabaseErrorLike))
+    sendJson(res, 200, {
+      order: mapDispatch(result.order as DbDispatchRow),
+      incidentStatus: result.incidentStatus,
+      warnings: [] as SenaWarning[],
+    })
+    return
   }
 
-  sendJson(res, 200, { order: mapDispatch(updated as DbDispatchRow), warnings })
+  const result = await callDispatchRpc(auth, 'sena_update_dispatch_stage', {
+    p_incident_id: incidentId,
+    p_stage: status,
+    p_note: note || null,
+    p_expected_order_id: requiredString(body, 'expectedOrderId') || null,
+  })
+  sendJson(res, 200, { order: mapDispatch(result.order as DbDispatchRow), warnings: [] as SenaWarning[] })
 }
 
 export function createSenaHandler(authenticate: SenaAuthenticator = authenticateRequest) {
@@ -448,17 +381,19 @@ export function createSenaHandler(authenticate: SenaAuthenticator = authenticate
         const action = typeof body.action === 'string' ? body.action : 'dispatch'
         if (action === 'log') return await handleLog(auth, body, res)
         if (action === 'reassign') return await handleReassign(auth, body, res)
-        if (action === 'dispatch') return await handleDispatch(auth, body, res)
+        if (action === 'dispatch') return await handleDispatch(auth, req, body, res)
         throw new SenaRequestError(400, 'invalid_input', `Unknown SENA action "${action}".`)
       }
 
       await handleStage(auth, body, res)
     } catch (error) {
       if (error instanceof SenaRequestError) {
+        if (error.replayed !== undefined) markReplay(res, error.replayed)
         sendJson(res, error.statusCode, {
           error: error.message,
           code: error.code,
           ...(error.details !== undefined ? { details: error.details } : {}),
+          ...(error.replayed !== undefined ? { replayed: error.replayed } : {}),
         })
         return
       }

@@ -7,7 +7,7 @@ import { readdir, readFile } from 'node:fs/promises'
 
 const MIGRATIONS_DIR = new URL('../../supabase/migrations/', import.meta.url)
 
-const SUPABASE_STUB = `
+export const SUPABASE_STUB = `
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
@@ -16,7 +16,8 @@ create table auth.users (
   id uuid primary key,
   email text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
-  raw_app_meta_data jsonb not null default '{}'::jsonb
+  raw_app_meta_data jsonb not null default '{}'::jsonb,
+  is_anonymous boolean not null default false
 );
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
@@ -27,14 +28,27 @@ grant usage on schema public to anon, authenticated, service_role;
 
 const VALID_IDENTIFIER = /^[a-z_][a-z0-9_]*$/
 
-export async function createTestDb() {
+/**
+ * Applies every migration. With `stopBefore` (a migration file name prefix), stops before
+ * that migration; `applyRemaining()` then applies the rest, so a test can seed data first.
+ */
+export async function createTestDb({ stopBefore = null } = {}) {
   const db = new PGlite()
   await db.exec(SUPABASE_STUB)
   const files = (await readdir(MIGRATIONS_DIR)).filter((name) => name.endsWith('.sql')).sort()
-  for (const file of files) {
+  const cut = stopBefore ? files.findIndex((name) => name.startsWith(stopBefore)) : -1
+  if (stopBefore && cut < 0) throw new Error(`No migration starts with ${stopBefore}`)
+  const now = cut < 0 ? files : files.slice(0, cut)
+  for (const file of now) {
     await db.exec(await readFile(new URL(file, MIGRATIONS_DIR), 'utf8'))
   }
-  return wrap(db, files)
+  const wrapped = wrap(db, files)
+  wrapped.applyRemaining = async () => {
+    for (const file of cut < 0 ? [] : files.slice(cut)) {
+      await db.exec(await readFile(new URL(file, MIGRATIONS_DIR), 'utf8'))
+    }
+  }
+  return wrapped
 }
 
 function toSupabaseError(error) {
@@ -88,12 +102,14 @@ function wrap(db, migrations) {
     }
   }
 
-  async function createUser({ role = 'victim', status = 'active', displayName } = {}) {
+  async function createUser({ role = 'victim', status = 'active', displayName, anonymous = false, metadata = {} } = {}) {
     const id = randomUUID()
-    await db.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)`, [
+    // Supabase anonymous sessions have no email and is_anonymous = true.
+    await db.query(`insert into auth.users (id, email, raw_user_meta_data, is_anonymous) values ($1, $2, $3, $4)`, [
       id,
-      `${id}@example.test`,
-      JSON.stringify(displayName ? { display_name: displayName } : {}),
+      anonymous ? null : `${id}@example.test`,
+      JSON.stringify({ ...(displayName ? { display_name: displayName } : {}), ...metadata }),
+      anonymous,
     ])
     if (role !== 'victim' || status !== 'active') {
       await db.query(`update public.user_profiles set role = $2, account_status = $3 where id = $1`, [id, role, status])
