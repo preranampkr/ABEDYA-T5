@@ -774,3 +774,33 @@ a.ops-kpi:hover { background: var(--glass); }
 .ops-workflow-label { color: var(--text); font-size: 12.5px; }
 .ops-workflow-detail { color: var(--text-3); overflow-wrap: anywhere; }
 .ops-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Decision trace: one causal chain per incident, readable on a projector. */
+.ops-trace-summary { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ops-trace-summary li { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 13px; color: var(--text-2); background: var(--ink-3); }
+.ops-trace-summary strong { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.ops-trace-summary .is-ok { border-color: color-mix(in srgb, var(--s-ok) 45%, transparent); color: var(--s-ok); }
+.ops-trace-summary .is-warn { border-color: color-mix(in srgb, var(--s-warn) 45%, transparent); }
+.ops-trace-summary .is-bad, .ops-trace-summary strong.is-bad { border-color: color-mix(in srgb, var(--s-bad) 45%, transparent); color: var(--s-bad); }
+.ops-trace { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ops-trace-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; }
+.ops-trace-rail { display: flex; flex-direction: column; align-items: center; }
+.ops-trace-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--agent, var(--signal)); background: color-mix(in srgb, var(--agent, var(--signal)) 14%, var(--ink-2)); border: 1px solid color-mix(in srgb, var(--agent, var(--signal)) 50%, transparent); }
+.ops-trace-line { flex: 1; width: 1px; min-height: 18px; background: var(--line-2); display: flex; align-items: flex-end; justify-content: center; color: var(--text-3); }
+.ops-trace-line svg { margin-bottom: -6px; background: var(--ink-2); }
+.ops-trace-body { padding: 2px 0 18px; display: grid; gap: 6px; min-width: 0; }
+.ops-trace-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; }
+.ops-trace-head time { color: var(--text-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+.ops-trace-agent { color: var(--agent, var(--signal)); letter-spacing: .04em; font-size: 12px; }
+.ops-trace-why { font-size: 13px; color: var(--text-2); }
+.ops-app .ops-trace-why summary { color: var(--text-2); font-size: 13px; margin-top: 0; line-height: 1.45; }
+.ops-app .ops-trace-why[open] summary, .ops-app .ops-trace-why summary:hover { color: var(--text); }
+.ops-trace-why summary { cursor: pointer; list-style: none; }
+.ops-trace-why summary::-webkit-details-marker { display: none; }
+.ops-trace-why p { margin: 6px 0 0; }
+.ops-trace-outcome { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+.ops-trace-result { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.ops-trace-result.is-done { color: var(--s-ok); }
+.ops-trace-result.is-waiting { color: var(--s-warn); }
+.ops-trace-result.is-refused, .ops-trace-result.is-failed, .ops-trace-result.is-rejected { color: var(--s-bad); }
+.ops-trace-result.is-cancelled, .ops-trace-result.is-recorded { color: var(--text-3); }

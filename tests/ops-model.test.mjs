@@ -229,5 +229,5 @@ test('the server health verdict overrides a fresh-looking heartbeat', () => {
   const s = { ...snapshot(), agents: [{ agent: 'NIRIKSHA', native_name: 'n', enabled: true, last_heartbeat_at: at(9.9), last_worker: 'w' }],
     health: { agents: [{ agent: 'NIRIKSHA', state: 'dead' }] } }
   assert.equal(summariseAgents(s, now)[0].heartbeat, 'stale', 'the client clock never upgrades a dead worker')
-  assert.equal(summariseAgents({ ...s, health: null }, now)[0].heartbeat, 'live', 'without a verdict the same 30 s TTL applies')
+  assert.equal(summariseAgents({ ...s, health: null }, now)[0].heartbeat, 'live', 'without a verdict the same 90 s TTL applies')
 })

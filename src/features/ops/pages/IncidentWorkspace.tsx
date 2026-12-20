@@ -9,6 +9,7 @@ import {
 } from '../model'
 import { CandidateComparison, ConflictPanel, IncidentTimeline, WorkflowStrip } from './IncidentAnalysis'
 import { useIncidentHistory } from './useIncidentHistory'
+import { DecisionTrace } from './DecisionTrace'
 import { ActionStatusTag, Age, DecisionCard, DismissReportAction, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
 const PRIORITIES: Priority[] = ['critical', 'high', 'medium', 'low']
@@ -48,6 +49,8 @@ export default function IncidentWorkspace() {
           <div className="ops-stack">{incident.pendingDecisions.map((a) => <DecisionCard key={a.id} action={a} />)}</div>
         </Panel>
       )}
+
+      <DecisionTrace incident={incident} history={history.history} />
 
       <div className="ops-grid ops-grid-2">
         <ReportsPanel incident={incident} />
@@ -225,8 +228,8 @@ function TatparPanel({ incident }: { incident: IncidentView }) {
                 <details>
                   <summary>Assessment factors ({live.factors.length}){live.unknownFactors?.length ? `, ${live.unknownFactors.length} unknown` : ''}</summary>
                   <ul className="ops-factors">
-                    {live.factors.map((f) => <li key={f.key}><span className="ops-points">{f.points >= 0 ? '+' : ''}{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
-                    {(live.unknownFactors ?? []).map((f) => <li key={f.key} className="ops-muted">? {f.label}</li>)}
+                    {live.factors.map((f, i) => <li key={f.key ?? `${f.label}-${i}`}><span className="ops-points">{f.points >= 0 ? '+' : ''}{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
+                    {(live.unknownFactors ?? []).map((f, i) => <li key={f.key ?? `${f.label}-${i}`} className="ops-muted">? {f.label}</li>)}
                   </ul>
                   <p className="ops-muted">Factors as calculated now; the recorded assessment above is what the agents used.</p>
                 </details>

@@ -692,7 +692,7 @@ export const AGENT_ORDER = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'] as const
  * Per-agent summary. Liveness comes from the server (ops_system_health) when it is
  * loaded; the fallback uses the same 30 s healthy TTL so the two never disagree.
  */
-export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 30_000): AgentSummary[] {
+export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 90_000): AgentSummary[] {
   const rows = new Map((s.agents ?? []).map((a) => [a.agent, a]))
   const server = new Map((s.health?.agents ?? []).map((a) => [a.agent, a.state]))
   return AGENT_ORDER.map((agent) => {
