@@ -242,10 +242,14 @@ test('field.reported: TATPAR proposes a reassessment and RAKSHA asks a person to
   assert.deepEqual(tatpar.map((a) => a.field_status), ['blocked'], 'TATPAR ignores en route, reassesses on blocked')
   assert.equal(tatpar[0].action_type, 'tatpar.assess_incident')
   assert.match(tatpar[0].rationale, /Landslide on the Kota road/)
-  assert.equal(raksha.length, 1, 'RAKSHA reviews only the blocked report')
-  assert.equal(raksha[0].action_type, 'raksha.review_response')
-  assert.ok(['awaiting_approval', 'escalated'].includes(raksha[0].status), `a person decides: ${raksha[0].status}`)
-  assert.deepEqual([raksha[0].args.orderId, raksha[0].args.reason], [orderId, 'team_blocked'])
+  // Only the blocked report (never en route): a review, plus an executable reassignment
+  // recommendation (20270102000300); both wait for a person.
+  assert.deepEqual(raksha.map((a) => a.field_status), ['blocked', 'blocked'], 'RAKSHA reacts only to the blocked report')
+  assert.deepEqual(raksha.map((a) => a.action_type).sort(), ['raksha.reassign_unit', 'raksha.review_response'])
+  for (const a of raksha) assert.ok(['awaiting_approval', 'escalated'].includes(a.status), `a person decides: ${a.status}`)
+  const review = raksha.find((a) => a.action_type === 'raksha.review_response')
+  assert.deepEqual([review.args.orderId, review.args.reason], [orderId, 'team_blocked'])
+  assert.equal(raksha.find((a) => a.action_type === 'raksha.reassign_unit').args.expectedOrderId, orderId)
 
   const [order] = await t.query(`select status, unit_id from public.sena_dispatch_orders where id = $1`, [orderId])
   assert.equal(order.status, 'en_route', 'no agent changed the dispatch')

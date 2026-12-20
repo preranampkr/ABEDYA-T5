@@ -122,6 +122,10 @@ test('one citizen report runs through every agent, a person, a responder and bac
   assert.equal(reassessed.algorithm_version, 'medha-rules-v2')
   const review = (await waiting(report)).find((a) => a.action_type === 'raksha.review_response')
   await approve(review, 'Acknowledged; detour via the highway')
+  // RAKSHA also recommended a replacement unit; the duty officer keeps the current team on its detour.
+  const replacement = (await waiting(report)).find((a) => a.action_type === 'raksha.reassign_unit')
+  assert.ok(replacement, 'RAKSHA recommended a replacement unit')
+  await ok(admin, 'ops_decide_action', { p_idempotency_key: `e2e-decision-${++n}`, p_action_id: replacement.id, p_decision: 'reject', p_reason: 'Team is taking the highway detour', p_dataset_mode: 'live_demo', p_args_patch: null })
   assert.equal((await t.query('select status from public.sena_dispatch_orders where id = $1', [order.id]))[0].status, 'en_route', 'acknowledging changes no order')
 
   await field(report, order.id, 'on_scene')

@@ -191,7 +191,11 @@ export function DecisionCard({ action, incidentId }: { action: ActionRow; incide
   const unitName = (snapshot.units ?? []).find((u) => u.id === unitId)?.name ?? (typeof unitId === 'string' ? unitId : null)
   const decide = (decision: 'approve' | 'reject', reason: string) =>
     run('decide', () => ops.decideAction(action.id, decision, reason, { idempotencyKey: keyFor(`${action.id}:${decision}:${reason.trim()}`), datasetMode: mode }))
-  const irreversible = IRREVERSIBLE_ACTIONS.has(action.action_type)
+  const newUnitId = (action.args as Record<string, unknown> | null)?.newUnitId
+  const newUnitName = (snapshot.units ?? []).find((u) => u.id === newUnitId)?.name ?? (typeof newUnitId === 'string' ? newUnitId : null)
+  const irreversible = action.action_type === 'raksha.reassign_unit'
+    ? <>This replaces the current unit with <strong>{newUnitName ?? 'the proposed unit'}</strong> now and releases the first unit. It is recorded and can only be changed by another reassignment or a cancellation.</>
+    : IRREVERSIBLE_ACTIONS.has(action.action_type)
     ? action.action_type === 'raksha.dispatch_unit'
       ? <>This sends <strong>{unitName ?? 'the proposed unit'}</strong> now. A dispatch cannot be undone: it can only be reassigned or resolved later, and every step is recorded.</>
       : <>Approving publishes this alert record. It cannot be withdrawn, only followed by a correction.</>

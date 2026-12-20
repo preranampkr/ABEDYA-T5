@@ -997,7 +997,7 @@ export function decisionSla(createdAt: string, now: number): { minutes: number; 
 }
 
 /** Actions whose effect cannot be withdrawn, only superseded (reassigned or resolved). */
-export const IRREVERSIBLE_ACTIONS = new Set(['raksha.dispatch_unit', 'sandesh.public_alert'])
+export const IRREVERSIBLE_ACTIONS = new Set(['raksha.reassign_unit', 'raksha.dispatch_unit', 'sandesh.public_alert'])
 
 /** The glyph state for an agent: held when proposals wait for a person, degraded when not live or failing. */
 export function agentGlyphState(summary: Pick<AgentSummary, 'enabled' | 'heartbeat' | 'dead' | 'failedActions'>, heldCount: number): 'healthy' | 'degraded' | 'held' {

@@ -1,3 +1,4 @@
+import type { ProposedAction } from '../../packages/contracts/index.ts'
 import { loadIncident, type Agent } from './types.ts'
 
 export interface CandidateUnit {
@@ -85,6 +86,17 @@ export function nextSteps(considered: ConsideredUnit[], required: string[]): str
   return steps
 }
 
+/** Ranked available units (same dataset) that could replace or join the current one, with reasons. */
+async function rankedOptions(db: Parameters<Agent['handle']>[1]['db'], reportId: string, excludeUnitId: string | null, required: string[]) {
+  const units = (await db.rpc<CandidateUnit[]>('agent_candidate_units', { p_report_id: reportId })) ?? []
+  return rankUnits(units.filter((u) => u.id !== excludeUnitId), required).slice(0, 3).map((u) => ({
+    id: u.id, name: u.name, agency: u.agency, matched: u.matched, of: required.length,
+    missing: required.filter((c) => !u.capabilities.includes(c)), distanceKm: u.distanceKm, personnelCount: u.personnelCount,
+  }))
+}
+const describe = (o: { name: string; matched: number; of: number; distanceKm: number | null; missing: string[] }) =>
+  `${o.name} (${o.matched}/${o.of} capabilities${o.missing.length ? `, missing ${o.missing.join(', ')}` : ''}, ${o.distanceKm != null ? `${o.distanceKm} km straight-line` : 'distance unknown'})`
+
 export const raksha: Agent = {
   name: 'RAKSHA',
   async handle(task, { db }) {
@@ -92,7 +104,7 @@ export const raksha: Agent = {
       const { incidentId, primaryReportId, from, to, orderId, orderPriority } = task.event.payload as Record<string, string | null>
       // Only a rise above the active order's priority needs a person to look at the response.
       if (!orderId || !primaryReportId || PRIORITY_RANK[String(to)] <= PRIORITY_RANK[String(orderPriority)]) return []
-      return [
+      const proposals: ProposedAction[] = [
         {
           actionType: 'raksha.review_response',
           targetId: primaryReportId,
@@ -101,6 +113,23 @@ export const raksha: Agent = {
           idempotencyKey: `raksha.review:${incidentId}:${task.event.id}`,
         },
       ]
+      // Reinforcement advice: units that could join. One active order per incident, so a person arranges it.
+      const incident = await loadIncident(db, primaryReportId)
+      if (incident) {
+        const required = requiredCapabilities(incident.report.category, incident.incident?.assistanceNeeds ?? incident.report.assistanceNeeds ?? [])
+        const options = await rankedOptions(db, primaryReportId, incident.activeOrder?.unitId ?? null, required)
+        if (options.length) {
+          proposals.push({
+            actionType: 'raksha.reinforce',
+            targetId: primaryReportId,
+            args: { incidentId, orderId, from, to, requiredCapabilities: required, candidates: options, distanceBasis: 'straight_line' },
+            rationale: `${incidentId} rose to ${to}. Units that could reinforce: ${options.map(describe).join('; ')}. ` +
+              'ABHEDYA keeps one active order per incident, so a person arranges any reinforcement; nothing is dispatched.',
+            idempotencyKey: `raksha.reinforce:${incidentId}:${task.event.id}`,
+          })
+        }
+      }
+      return proposals
     }
     if (task.event.type === 'field.reported') {
       const p = task.event.payload as { reportId?: string; orderId?: string; unitId?: string; note?: string | null; blocked?: boolean; actorLabel?: string }
@@ -108,7 +137,7 @@ export const raksha: Agent = {
       if (!p.blocked || !p.reportId || !p.orderId) return []
       const incident = await loadIncident(db, p.reportId)
       if (!incident || ['resolved', 'closed'].includes(incident.report.status)) return []
-      return [
+      const proposals: ProposedAction[] = [
         {
           actionType: 'raksha.review_response',
           targetId: p.reportId,
@@ -117,6 +146,27 @@ export const raksha: Agent = {
           idempotencyKey: `raksha.review:${p.reportId}:${task.event.id}`,
         },
       ]
+      // An executable alternative: the best free unit of the same dataset takes over (only if a person approves).
+      const required = requiredCapabilities(incident.report.category, incident.incident?.assistanceNeeds ?? incident.report.assistanceNeeds ?? [])
+      const options = await rankedOptions(db, p.reportId, p.unitId ?? null, required)
+      const best = options[0]
+      if (best) {
+        proposals.push({
+          actionType: 'raksha.reassign_unit',
+          targetId: p.reportId,
+          args: {
+            expectedOrderId: p.orderId, currentUnitId: p.unitId ?? null, newUnitId: best.id,
+            reason: `team blocked: ${(p.note ?? 'no note').slice(0, 200)}`,
+            missionBrief: `Take over order ${p.orderId} for ${p.reportId}; the first team reported: ${(p.note ?? 'blocked').slice(0, 200)}`,
+            candidates: options, requiredCapabilities: required, distanceBasis: 'straight_line',
+          },
+          rationale: `The team on order ${p.orderId} is blocked ("${p.note ?? ''}"). Best available replacement: ${describe(best)}` +
+            (options.length > 1 ? `; alternatives: ${options.slice(1).map(describe).join('; ')}` : '') +
+            '. Approving replaces the unit; rejecting keeps the current team on the order.',
+          idempotencyKey: `raksha.reassign:${p.reportId}:${task.event.id}`,
+        })
+      }
+      return proposals
     }
     if (task.event.type !== 'incident.verified') return []
     const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)

@@ -14,6 +14,8 @@ const ACTION_PHRASE: Record<string, string> = {
   'raksha.dispatch_unit': 'Send a rescue team',
   'raksha.review_response': 'Review the response (priority rise or blocked team)',
   'raksha.no_suitable_unit': 'No suitable unit is free: a person must arrange the response',
+  'raksha.reassign_unit': 'Replace the blocked unit with a better placed one',
+  'raksha.reinforce': 'Units that could reinforce (advice; arranged by a person)',
   'tatpar.verify_incident': 'Confirm the report is genuine',
   'tatpar.assess_incident': 'Assess severity',
   'tatpar.review_incident_priority': 'Review the incident priority',
