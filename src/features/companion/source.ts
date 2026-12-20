@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
+import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, IncidentEvidence, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
 
 /**
  * Where the companion screens get their data. `live` is the authenticated API
@@ -20,6 +20,8 @@ export interface CompanionSource {
   notifications?(): Promise<NotificationFeed>
   markNotificationsRead?(ids: number[] | null): Promise<{ marked: number }>
   assignments(mode: DatasetMode): Promise<Assignment[]>
+  /** Read-only evidence for an assigned incident (live sources only). */
+  evidence?(reportId: string, mode: DatasetMode): Promise<IncidentEvidence>
   /** Dispatched incidents no responder holds yet. */
   openIncidents(mode: DatasetMode): Promise<Assignment[]>
   claim(reportId: string, datasetMode: DatasetMode): Promise<{ reportId: string; orderId: string; alreadyYours: boolean; replayed: boolean }>

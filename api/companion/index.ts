@@ -133,13 +133,22 @@ async function handleGet(ctx: AuthenticatedContext, req: IncomingMessage, res: S
     case 'assignments':
       if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
       return sendRead(res, ctx.db, 'companion_my_assignments', { p_dataset_mode: datasetMode(q.get('mode')) }, 'assignments')
+    case 'evidence': {
+      // Read-only evidence for the assigned responder (or an admin); no reporter contact details.
+      if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
+      const { data, error } = await rpc(ctx.db, 'companion_incident_evidence', { p_report_id: q.get('reportId') ?? '', p_dataset_mode: datasetMode(q.get('mode')) })
+      if (error) return fail(res, 500, 'database_error', 'The request could not be completed.')
+      const out = data as { ok?: boolean; code?: string; message?: string }
+      if (out?.ok === false) return fail(res, out.code === 'not_assigned' ? 403 : out.code === 'incident_not_found' ? 404 : 409, out.code ?? 'refused', out.message ?? 'Refused.')
+      return sendJson(res, 200, { evidence: data })
+    }
     case 'open-incidents':
       if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
       return sendRead(res, ctx.db, 'companion_open_incidents', { p_dataset_mode: datasetMode(q.get('mode')) }, 'incidents')
     case 'race':
       return sendJson(res, 200, { enabled: ctx.role === 'admin' && raceCheckEnabled() })
     default:
-      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, notifications, assignments, open-incidents or race.')
+      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, notifications, assignments, evidence, open-incidents or race.')
   }
 }
 

@@ -80,6 +80,16 @@ export interface CitizenNotification {
 }
 export interface NotificationFeed { unread: number; items: CitizenNotification[] }
 
+/** Read-only evidence for the assigned responder: what is verified, confirmed, disputed and unknown. */
+export interface IncidentEvidence {
+  reportId: string
+  incidentId: string | null
+  report: { category: string; urgency: string; summary: string; locality: string; district: string; peopleTrapped: number | null; injured: number | null; vulnerable: number | null; needs: string[]; verification: string; identityUnverified: boolean }
+  assessment: null | { priority: string; score: number; confidence: number; rules: string; assessedAt: string; reviewRequired: boolean; reviewReasons: string[]; factors: Array<{ label: string; points: number }> }
+  picture: null | { summary: string; reportCount: number; reporterCount: number; confirmed: string[]; conflicts: Array<{ severity: 'hard' | 'soft'; statement: string }>; unconfirmed: string[]; unknown: string[] }
+  checks: string[]
+}
+
 export interface Assignment {
   reportId: string
   assignedReportId: string
@@ -169,6 +179,7 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
       return (res.body as { result: { marked: number } }).result
     },
     assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
+    evidence: async (reportId: string, mode: DatasetMode) => (await view<{ evidence: IncidentEvidence }>('evidence', { reportId, mode })).evidence,
     openIncidents: async (mode: DatasetMode) => (await view<{ incidents: Assignment[] }>('open-incidents', { mode })).incidents,
     raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
     submitReport: (report: ReportDraft) =>
@@ -198,6 +209,7 @@ export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionS
     markNotificationsRead: client.markNotificationsRead,
     assignments: client.assignments,
     openIncidents: client.openIncidents,
+    evidence: client.evidence,
     submitReport: client.submitReport,
     claim: client.claim,
     fieldUpdate: client.fieldUpdate,

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Ban, CheckCheck, ClipboardList, FlaskConical, Hand, Inbox, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
+  Ban, CheckCheck, ClipboardList, FileSearch, FlaskConical, Hand, Inbox, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, ShieldAlert, Truck, Users,
 } from 'lucide-react'
-import type { Assignment, DatasetMode, FieldStatus } from './api'
+import type { Assignment, DatasetMode, FieldStatus, IncidentEvidence } from './api'
 import { SUPPLY_ITEMS, type SupplyItem } from './supplies'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
@@ -219,8 +219,48 @@ function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMo
       )}
       {message && <p className={message.kind === 'ok' ? 'cmp-ok' : 'cmp-error'} role={message.kind === 'ok' ? 'status' : 'alert'}>{message.kind === 'ok' && <CheckCheck size={14} aria-hidden="true" />} {message.text}</p>}
 
+      <EvidencePanel reportId={a.reportId} mode={mode} />
       {a.order && a.unit && !closed && <SuppliesEditor a={a} mode={mode} onChanged={onChanged} />}
     </article>
+  )
+}
+
+const VERIFICATION_LABEL: Record<string, string> = { verified: 'Verified by staff', unverified: 'Not verified yet', rejected: 'Rejected by staff' }
+
+/** Read-only: what is verified, confirmed, disputed and unknown. Loads when opened. */
+function EvidencePanel({ reportId, mode }: { reportId: string; mode: DatasetMode }) {
+  const companion = useCompanionSource()
+  const [state, setState] = useState<{ kind: 'idle' | 'loading' } | { kind: 'ok'; e: IncidentEvidence } | { kind: 'error'; text: string }>({ kind: 'idle' })
+  if (!companion.evidence) return null
+  const load = async () => {
+    setState({ kind: 'loading' })
+    try { setState({ kind: 'ok', e: await companion.evidence!(reportId, mode) }) }
+    catch (error) { setState({ kind: 'error', text: error instanceof CompanionError ? error.message : 'Could not load the evidence.' }) }
+  }
+  const e = state.kind === 'ok' ? state.e : null
+  return (
+    <details className="cmp-supplies cmp-evidence" onToggle={(ev) => { if ((ev.target as HTMLDetailsElement).open && state.kind === 'idle') void load() }}>
+      <summary><FileSearch size={16} aria-hidden="true" /> What we know {e && e.checks.length > 0 && <span className="cmp-tag is-high"><ShieldAlert size={12} aria-hidden="true" /> {e.checks.length} to check</span>}</summary>
+      {state.kind === 'loading' && <p className="cmp-muted">Loading…</p>}
+      {state.kind === 'error' && <p className="cmp-error" role="alert">{state.text}</p>}
+      {e && (
+        <div className="cmp-evidence-body">
+          <p className="cmp-tags">
+            <span className={`cmp-tag ${e.report.verification === 'verified' ? 'is-ok' : 'is-high'}`}>{VERIFICATION_LABEL[e.report.verification] ?? e.report.verification}</span>
+            {e.report.identityUnverified && <span className="cmp-tag is-high">Reporter identity unverified</span>}
+          </p>
+          <dl className="cmp-facts">
+            <div><dt>Reported</dt><dd>{e.report.peopleTrapped ?? 'unknown'} trapped · {e.report.injured ?? 'unknown'} injured · {e.report.vulnerable ?? 'unknown'} vulnerable{e.report.needs.length ? ` · needs: ${e.report.needs.join(', ')}` : ''}</dd></div>
+            {e.assessment && <div><dt>TATPAR priority</dt><dd>{e.assessment.priority} ({e.assessment.score}/100, confidence {Math.round(e.assessment.confidence * 100)}%){e.assessment.reviewRequired ? ' · a person is asked to check it' : ''}</dd></div>}
+            {e.picture && <div><dt>NIRIKSHA</dt><dd>{e.picture.summary} ({e.picture.reportCount} report{e.picture.reportCount === 1 ? '' : 's'} from {e.picture.reporterCount} reporter{e.picture.reporterCount === 1 ? '' : 's'})</dd></div>}
+          </dl>
+          {e.checks.length > 0 && <><h4>Check on arrival</h4><ul className="cmp-evidence-list is-warn">{e.checks.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          {e.picture && e.picture.confirmed.length > 0 && <><h4>Confirmed by more than one reporter</h4><ul className="cmp-evidence-list">{e.picture.confirmed.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          {e.picture && e.picture.unknown.length > 0 && <><h4>Not known</h4><ul className="cmp-evidence-list">{e.picture.unknown.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          <p className="cmp-muted">Read-only. Reporter contact details are not shown here. <button type="button" className="cmp-link" onClick={() => void load()}>Refresh</button></p>
+        </div>
+      )}
+    </details>
   )
 }
 

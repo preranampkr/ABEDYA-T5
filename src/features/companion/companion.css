@@ -200,3 +200,10 @@
 .cmp-inbox-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cmp-inbox-head .cmp-muted { margin-left: auto; font-size: 0.85em; }
 .cmp-unread-dot { width: 8px; height: 8px; border-radius: 50%; background: #3884ff; flex: none; }
+
+/* Responder evidence (read-only) */
+.cmp-evidence-body h4 { margin: 10px 0 4px; font-size: 0.9rem; }
+.cmp-evidence-list { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.cmp-evidence-list.is-warn li::marker { color: var(--c-warn, #b45309); }
+.cmp-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.cmp-tag.is-ok { color: var(--c-ok); }

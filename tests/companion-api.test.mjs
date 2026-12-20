@@ -267,3 +267,16 @@ test('responders list open incidents and claim one: 201, replay 200, second resp
   assert.ok(mine.body.assignments.some((a) => a.reportId === reportId))
   assert.ok(!(await get(helper2, '/api/companion?view=open-incidents')).body.incidents.some((i) => i.reportId === reportId))
 })
+
+test('evidence view over HTTP: assigned responder only, no contact details', async () => {
+  const id = await t.createReport(victim, { summary: 'API evidence incident', location: KUNDAPURA, reportedImpacts: { peopleTrapped: 3 } })
+  await t.moveReportToReview(helper, id)
+  await t.rpc(helper, 'assign_sanket_report', { p_report_id: id, p_helper_id: helper, p_note: null })
+  const mine = await get(helper, `/api/companion?view=evidence&reportId=${id}`)
+  assert.equal(mine.status, 200, JSON.stringify(mine.body))
+  assert.equal(mine.body.evidence.report.peopleTrapped, 3)
+  assert.ok(!JSON.stringify(mine.body).includes(victim), 'no reporter account id')
+  assert.equal((await get(helper2, `/api/companion?view=evidence&reportId=${id}`)).status, 403)
+  assert.equal((await get(victim, `/api/companion?view=evidence&reportId=${id}`)).status, 403)
+  assert.equal((await get(helper, '/api/companion?view=evidence&reportId=SNK-NOPE')).status, 404)
+})
