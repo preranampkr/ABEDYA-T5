@@ -251,3 +251,17 @@ test('request validation errors return 400 with a code', async () => {
   assert.equal(badJson.status, 400)
   assert.equal(badJson.body.code, 'invalid_body')
 })
+
+test('a unit from another dataset is refused with 409 dataset_mismatch, not a server error', async () => {
+  const incident = await t.createReport(victim, { summary: '[STG] Dataset check' })
+  await t.moveReportToReview(helper, incident)
+  await t.verifyReport(helper, incident)
+  const liveUnit = await t.createUnit()
+
+  const { status, body } = await call(t.clientFor(helper), 'POST', { ...dispatchBody(incident, liveUnit), datasetMode: 'qa' })
+  assert.equal(status, 409, JSON.stringify(body))
+  assert.equal(body.code, 'dataset_mismatch')
+  assert.match(body.error ?? body.message ?? '', /live data and cannot serve a test fixture incident/)
+  const [unit] = await t.query('select status from public.sena_response_units where id = $1', [liveUnit])
+  assert.equal(unit.status, 'available')
+})

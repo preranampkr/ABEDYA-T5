@@ -173,6 +173,11 @@ function databaseError(step: string, error: SupabaseErrorLike): SenaRequestError
   if (error.code === '42501') {
     return new SenaRequestError(403, 'forbidden', `Permission denied during ${step}.`)
   }
+  // A unit from another dataset (live, staging test or simulation run): refused by the
+  // sena_dispatch_orders_scope_guard trigger, whatever path created the order.
+  if (error.code === 'AB409') {
+    return new SenaRequestError(409, 'dataset_mismatch', error.message)
+  }
   return new SenaRequestError(500, 'database_error', `SENA ${step} failed: ${error.message}`, {
     dbCode: error.code ?? null,
   })
