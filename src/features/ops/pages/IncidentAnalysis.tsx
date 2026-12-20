@@ -23,6 +23,25 @@ export function ConflictPanel({ picture, loading, error }: { picture: IncidentPi
             ? <p className="ops-picture-review"><ShieldAlert size={15} aria-hidden="true" /> <strong>Needs a person to check:</strong> {picture.reviewReasons.join(' · ')}</p>
             : <p className="ops-muted"><CheckCircle2 size={14} aria-hidden="true" /> Nothing here needs checking.</p>}
 
+          {(picture.pendingReviews ?? []).length > 0 && (
+            <section className="ops-pending-reviews">
+              <h3 className="ops-h3"><ShieldAlert size={14} aria-hidden="true" /> Waiting for a match review</h3>
+              <ul className="ops-list ops-list-compact">
+                {(picture.pendingReviews ?? []).map((p) => (
+                  <li key={p.candidateId}>
+                    <code>{p.reportId}</code> {p.contradicts ? 'contradicts this incident' : 'may belong to this incident'}{p.score !== null ? ` · match ${Number(p.score).toFixed(2)}` : ''}
+                    {p.conflicts.length > 0 && (
+                      <ul className="ops-list ops-list-compact">
+                        {p.conflicts.map((c) => <li key={c.statement}><span className={`ops-tag ${c.severity === 'hard' ? 'ops-tag-bad' : ''}`}>{c.severity === 'hard' ? 'Contradiction' : 'Disagreement'}</span> {c.statement}</li>)}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="ops-muted">Decide each one in NIRIKSHA intelligence below (same incident or different incidents). Nothing is merged until a person decides.</p>
+            </section>
+          )}
+
           {picture.conflicts.length > 0 && (
             <section>
               <h3 className="ops-h3"><AlertTriangle size={14} aria-hidden="true" /> Conflicting information</h3>

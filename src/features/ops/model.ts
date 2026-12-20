@@ -539,6 +539,8 @@ export interface IncidentPicture {
   conflicts: PictureConflict[]
   unverifiedClaims: Array<{ claim: string; reports: string[]; statement: string }>
   missing: string[]
+  /** Reports held for human review against this incident, with what they contradict. */
+  pendingReviews?: Array<{ candidateId: number; reportId: string; matchedReportId: string; score: number | null; contradicts: boolean; conflicts: PictureConflict[] }>
   confidence: { value: number; factors: Array<{ factor: string; delta: number; explanation: string }> }
   reviewRequired: boolean
   reviewReasons: string[]
