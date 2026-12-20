@@ -222,7 +222,7 @@ export default function VictimMode() {
           <button type="submit" className="cmp-btn cmp-btn-primary" disabled={submitting || !summary.trim() || !place.locality.trim()}>
             <Send size={16} aria-hidden="true" /> {submitting ? 'Sending…' : 'Send report'}
           </button>
-          <p className="cmp-muted">If the connection drops, press Send again: the same report is never stored twice.</p>
+          <p className="cmp-muted">No signal? Send anyway: the report is saved on this phone and goes automatically when there is signal, never twice.</p>
         </form>
       ) : (
         <section className="cmp-card cmp-sent" aria-live="polite">

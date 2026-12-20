@@ -34,6 +34,7 @@
 .cmp-brand { display: flex; align-items: center; gap: 8px; margin: 0; }
 .cmp-brand span { color: var(--c-text-2); }
 .cmp-nav { display: flex; align-items: center; gap: 12px; }
+.cmp-nav .cmp-btn { white-space: nowrap; }
 .cmp-nav a { color: var(--c-accent); }
 .cmp-main { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .cmp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
