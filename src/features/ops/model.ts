@@ -36,7 +36,7 @@ export interface ReportRow {
   originKind: string
   verificationStatus: string
   reportedImpacts?: { peopleAffected: number | null; reportedInjuries: number | null; vulnerablePeople: number | null; peopleTrapped: number | null }
-  analysis?: { priority: Priority; score: number; confidence: number; factors: AnalysisFactor[]; unknownFactors?: AnalysisFactor[]; assessedAt: string; algorithmVersion: string } | null
+  analysis?: { priority: Priority; score: number; confidence: number; factors: AnalysisFactor[]; unknownFactors?: AnalysisFactor[]; assessedAt: string; algorithmVersion: string; reviewRequired?: boolean; reviewReasons?: string[] } | null
   priorityOverride?: { priority: Priority; previousPriority: Priority | null; reason: string; at: string; by: string } | null
 }
 

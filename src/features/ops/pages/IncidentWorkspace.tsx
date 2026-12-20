@@ -220,11 +220,12 @@ function TatparPanel({ incident }: { incident: IncidentView }) {
                 {m.report?.priorityOverride && <span className="ops-tag ops-phase-needs_decision">override: {m.report.priorityOverride.priority}</span>}
               </header>
               {m.report?.priorityOverride && <p className="ops-muted">Override by {m.report.priorityOverride.by}: {m.report.priorityOverride.reason}</p>}
+              {live?.reviewRequired && <Notice tone="warn"><strong>TATPAR asks a person to check this assessment:</strong> {(live.reviewReasons ?? []).join(' · ')}</Notice>}
               {live && (
                 <details>
                   <summary>Assessment factors ({live.factors.length}){live.unknownFactors?.length ? `, ${live.unknownFactors.length} unknown` : ''}</summary>
                   <ul className="ops-factors">
-                    {live.factors.map((f) => <li key={f.key}><span className="ops-points">+{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
+                    {live.factors.map((f) => <li key={f.key}><span className="ops-points">{f.points >= 0 ? '+' : ''}{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
                     {(live.unknownFactors ?? []).map((f) => <li key={f.key} className="ops-muted">? {f.label}</li>)}
                   </ul>
                   <p className="ops-muted">Factors as calculated now; the recorded assessment above is what the agents used.</p>

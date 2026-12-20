@@ -79,7 +79,7 @@ after(async () => t?.db.close())
 test('field status becomes explained factors; without field evidence nothing changes', async () => {
   const x = await dispatched()
   const base = await calc(x.id)
-  assert.equal(base.algorithmVersion, 'medha-rules-v2')
+  assert.equal(base.algorithmVersion, 'medha-rules-v3')
   assert.ok(!keys(base).some((key) => key.startsWith('field-')), 'no field factor before any field report')
 
   await field(x, 'en_route')
@@ -130,7 +130,7 @@ test('TATPAR proposes only a reassessment that changes something, and explains i
   assert.equal(decided.ok ?? true, true, JSON.stringify(decided))
   const afterApproval = await stored(x.id)
   assert.equal(afterApproval.score, before.score + 3)
-  assert.equal(afterApproval.algorithm_version, 'medha-rules-v2')
+  assert.equal(afterApproval.algorithm_version, 'medha-rules-v3')
   assert.ok(afterApproval.factors.factors.some((f) => f.key === 'field-blocked'))
 
   // The same evidence again changes nothing, so no second proposal.

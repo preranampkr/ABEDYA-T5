@@ -72,6 +72,25 @@ export const tatpar: Agent = {
       if (incident.incident?.role === 'primary' && incident.report.verificationStatus === 'unverified' && incident.assessment) {
         consolidated.push(verification(reportId, incident.assessment))
       }
+      // A report joining an incident can change the primary's assessment (people at risk from
+      // linked reports, new contradictions). Propose a reassessment only if it would change.
+      const primaryId = incident.incident?.primaryReportId
+      if (task.event.type === 'incident.consolidated' && incident.incident?.role === 'linked' && primaryId && primaryId !== reportId) {
+        const preview = await db.rpc<PriorityPreview>('agent_priority_preview', { p_report_id: primaryId })
+        if (preview?.changed && preview.stored) {
+          const evidence = preview.addedFactors.map((f) => `+ ${f.label}${f.points ? ` (+${f.points})` : ''}`).join('; ')
+          consolidated.push({
+            actionType: 'tatpar.assess_incident',
+            targetId: primaryId,
+            args: { reportId: primaryId, linkedReportId: reportId, before: preview.stored, after: preview.preview },
+            rationale: `${reportId} was linked to ${incident.incident.incidentId}. The primary ${primaryId}'s assessment would change from ` +
+              `${preview.stored.priority} (score ${preview.stored.score}, confidence ${Math.round(preview.stored.confidence * 100)}%) to ` +
+              `${preview.preview.priority} (score ${preview.preview.score}, confidence ${Math.round(preview.preview.confidence * 100)}%)` +
+              `${evidence ? `. Evidence: ${evidence}` : ''}.`,
+            idempotencyKey: `tatpar.assess:${primaryId}:linked:${task.event.id}`,
+          })
+        }
+      }
       return consolidated
     }
 

@@ -119,7 +119,7 @@ test('one citizen report runs through every agent, a person, a responder and bac
   await approve(reassess, 'The team cannot reach them')
   const [reassessed] = await t.query('select score, algorithm_version from public.medha_incident_analysis where report_id = $1', [report])
   assert.equal(reassessed.score, assessed.score + 3)
-  assert.equal(reassessed.algorithm_version, 'medha-rules-v2')
+  assert.equal(reassessed.algorithm_version, 'medha-rules-v3')
   const review = (await waiting(report)).find((a) => a.action_type === 'raksha.review_response')
   await approve(review, 'Acknowledged; detour via the highway')
   // RAKSHA also recommended a replacement unit; the duty officer keeps the current team on its detour.
