@@ -52,6 +52,8 @@ interface MatchCandidate {
   band: 'link' | 'review' | 'possibly_related'
   score: number
   reasons: string[]
+  /** Life-safety contradictions with that incident's reports (kept for review, never linked automatically). */
+  conflicts?: Array<{ statement: string }>
 }
 
 interface ReportContext {
@@ -66,6 +68,7 @@ interface ReportContext {
     score: number | null
     reasons: string[]
     ambiguous: boolean
+    contradicted?: boolean
     candidates: MatchCandidate[]
   } | null
 }
@@ -94,6 +97,9 @@ async function consolidate(task: Parameters<Agent['handle']>[0], db: Parameters<
       ? `Same incident as ${match.incidentId} (score ${match.score}): ${match.reasons.join('; ')}.`
       : decision === 'review'
         ? `Possible duplicate of ${match.candidates.map((c) => `${c.incidentId} (${c.score})`).join(', ')}${match.ambiguous ? ', ambiguous' : ''}; kept separate for a helper to review.`
+          + (match.contradicted
+            ? ` Conflicting details: ${match.candidates.flatMap((c) => c.conflicts ?? []).map((x) => x.statement).join('; ')}.`
+            : '')
         : 'No matching open incident; opening a new incident.'
   return [
     {
