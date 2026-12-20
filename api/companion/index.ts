@@ -126,6 +126,10 @@ async function handleGet(ctx: AuthenticatedContext, req: IncomingMessage, res: S
     case 'my-reports':
       if (ctx.role !== 'victim') return fail(res, 403, 'forbidden', 'Citizen access is required.')
       return sendRead(res, ctx.db, 'companion_my_reports', {}, 'reports')
+    case 'notifications':
+      // In-app notifications about the citizen's own reports (row security limits them to the caller).
+      if (ctx.role !== 'victim') return fail(res, 403, 'forbidden', 'Citizen access is required.')
+      return sendRead(res, ctx.db, 'companion_my_notifications', { p_limit: num('limit') ?? 50 }, 'notifications')
     case 'assignments':
       if (ctx.role === 'victim') return fail(res, 403, 'forbidden', 'Responder access is required.')
       return sendRead(res, ctx.db, 'companion_my_assignments', { p_dataset_mode: datasetMode(q.get('mode')) }, 'assignments')
@@ -135,7 +139,7 @@ async function handleGet(ctx: AuthenticatedContext, req: IncomingMessage, res: S
     case 'race':
       return sendJson(res, 200, { enabled: ctx.role === 'admin' && raceCheckEnabled() })
     default:
-      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, assignments, open-incidents or race.')
+      return fail(res, 400, 'invalid_input', 'Unknown view. Use status, health, context, my-reports, notifications, assignments, open-incidents or race.')
   }
 }
 
@@ -256,6 +260,12 @@ export function createCompanionHandler(authenticate: Authenticator = authenticat
           return await handleFieldUpdate(ctx, req, body, res)
         case 'claim':
           return await handleClaim(ctx, req, body, res)
+        case 'mark_read': {
+          if (ctx.role !== 'victim') return fail(res, 403, 'forbidden', 'Citizen access is required.')
+          const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is number => Number.isInteger(id)) : null
+          if (Array.isArray(body.ids) && ids?.length !== body.ids.length) return fail(res, 400, 'invalid_input', 'ids must be notification numbers.')
+          return await sendRead(res, ctx.db, 'companion_mark_notifications_read', { p_ids: ids }, 'result')
+        }
         case 'race_setup':
         case 'race_teardown':
           if (ctx.role !== 'admin') return fail(res, 403, 'forbidden', 'Only administrators can run the race check.')
@@ -264,7 +274,7 @@ export function createCompanionHandler(authenticate: Authenticator = authenticat
           }
           return body.action === 'race_setup' ? await handleRaceSetup(ctx, res) : await handleRaceTeardown(ctx, body, res)
         default:
-          return fail(res, 400, 'invalid_input', 'Unknown action. Use report, claim or field_update.')
+          return fail(res, 400, 'invalid_input', 'Unknown action. Use report, claim, field_update or mark_read.')
       }
     } catch (error) {
       fail(res, 500, 'internal_error', error instanceof Error ? error.message : 'Companion request failed.')

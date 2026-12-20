@@ -7,6 +7,7 @@ import { useAuth } from '../../app/AuthContext'
 import type { AreaContext, Category, MyReport, Need, ReportDraft, Urgency } from './api'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
+import { EmailAccessCard, NotificationsPanel } from './CitizenInbox'
 
 const SEVERITY: Array<{ value: Urgency; label: string; hint: string }> = [
   { value: 'critical', label: 'Life in danger', hint: 'Someone is trapped, injured or in the water' },
@@ -52,6 +53,8 @@ export default function VictimMode() {
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<{ reportId: string; replayed: boolean; unverified: boolean } | null>(null)
   const [context, setContext] = useState<AreaContext | null>(null)
+  // Bumped after an email sign-in or sign-out so the lists reload for the new session.
+  const [accessVersion, setAccessVersion] = useState(0)
 
   const locate = () => {
     if (!('geolocation' in navigator)) { setLocating('This device cannot share its location. Enter the place instead.'); return }
@@ -191,7 +194,9 @@ export default function VictimMode() {
           <button type="button" className="cmp-btn cmp-btn-quiet" onClick={reset}>Send another report</button>
         </section>
       )}
-      <MyReports refreshKey={submitted?.reportId ?? ''} />
+      {companion.audience === 'public' && <EmailAccessCard onChanged={() => setAccessVersion((v) => v + 1)} />}
+      <NotificationsPanel refreshKey={`${submitted?.reportId ?? ''}:${accessVersion}`} />
+      <MyReports refreshKey={`${submitted?.reportId ?? ''}:${accessVersion}`} />
     </div>
   )
 }

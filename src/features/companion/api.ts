@@ -65,6 +65,21 @@ export interface MyReport {
   /** Set when the response team closed the report without a dispatch (only the category is shared). */
   dismissal?: null | { category: string; message: string; at: string }
 }
+export type NotificationKind = 'report_received' | 'under_review' | 'team_assigned' | 'team_on_the_way'
+  | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message'
+/** An in-app notification about the citizen's own report, recorded by the database when its status changed. */
+export interface CitizenNotification {
+  id: number
+  kind: NotificationKind
+  title: string
+  body: string
+  reportId: string
+  incidentId: string | null
+  createdAt: string
+  readAt: string | null
+}
+export interface NotificationFeed { unread: number; items: CitizenNotification[] }
+
 export interface Assignment {
   reportId: string
   assignedReportId: string
@@ -147,6 +162,12 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
     context: async (p: { lat?: number | null; lng?: number | null; locality: string; district: string }) =>
       (await view<{ context: AreaContext }>('context', { lat: p.lat, lng: p.lng, locality: p.locality, district: p.district })).context,
     myReports: async () => (await view<{ reports: MyReport[] }>('my-reports')).reports,
+    notifications: async () => (await view<{ notifications: NotificationFeed }>('notifications')).notifications,
+    markNotificationsRead: async (ids: number[] | null) => {
+      const res = await send('/api/companion', { method: 'POST', body: JSON.stringify({ action: 'mark_read', ids }) }, getToken)
+      if (res.status >= 400) throw refusal(res)
+      return (res.body as { result: { marked: number } }).result
+    },
     assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
     openIncidents: async (mode: DatasetMode) => (await view<{ incidents: Assignment[] }>('open-incidents', { mode })).incidents,
     raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
@@ -173,6 +194,8 @@ export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionS
     health: client.health,
     context: client.context,
     myReports: client.myReports,
+    notifications: client.notifications,
+    markNotificationsRead: client.markNotificationsRead,
     assignments: client.assignments,
     openIncidents: client.openIncidents,
     submitReport: client.submitReport,

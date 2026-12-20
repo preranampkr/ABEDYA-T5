@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, MyReport, ReportDraft, ServiceStatus, SupplyItem } from './api'
+import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
 
 /**
  * Where the companion screens get their data. `live` is the authenticated API
@@ -16,6 +16,9 @@ export interface CompanionSource {
   health(): Promise<Health>
   context(p: { lat?: number | null; lng?: number | null; locality: string; district: string }): Promise<AreaContext>
   myReports(): Promise<MyReport[]>
+  /** In-app notifications about the citizen's own reports (live sources only). */
+  notifications?(): Promise<NotificationFeed>
+  markNotificationsRead?(ids: number[] | null): Promise<{ marked: number }>
   assignments(mode: DatasetMode): Promise<Assignment[]>
   /** Dispatched incidents no responder holds yet. */
   openIncidents(mode: DatasetMode): Promise<Assignment[]>

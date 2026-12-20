@@ -73,5 +73,11 @@ export const publicVictimSource: CompanionSource = {
   async myReports() {
     return (await currentToken()) ? viewer.myReports() : []
   },
+  async notifications() {
+    return (await currentToken()) ? viewer.notifications() : { unread: 0, items: [] }
+  },
+  async markNotificationsRead(ids) {
+    return (await currentToken()) ? viewer.markNotificationsRead(ids) : { marked: 0 }
+  },
   submitReport: sender.submitReport,
 }
