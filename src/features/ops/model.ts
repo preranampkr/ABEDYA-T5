@@ -1052,3 +1052,68 @@ export function suppliesFor(field: FieldActivity | null, unitId: string | null |
   if (!field || !unitId) return null
   return field.supplies.find((s) => s.unitId === unitId) ?? null
 }
+
+// ---------------------------------------------------------------------------
+// Workflow: where an incident stands, from the records only
+// ---------------------------------------------------------------------------
+
+export type StageState = 'done' | 'waiting' | 'attention' | 'not_yet'
+export interface WorkflowStage { key: string; agent: string | null; label: string; state: StageState; detail: string }
+
+/** True when a pending match review for this incident records contradicting details. */
+export function hasContradictingReview(candidates: CandidateRow[]): boolean {
+  return candidates.some((c) => c.decision === 'pending' && Array.isArray(c.reasons)
+    && (c.reasons as unknown[]).some((r) => typeof r === 'string' && r.startsWith('conflicting details')))
+}
+
+/**
+ * The citizen -> NIRIKSHA -> TATPAR -> RAKSHA -> person -> responder -> SANDESH -> citizen path
+ * for one incident. Every state is read from stored records (reports, decisions, orders, field
+ * reports, notifications); nothing is assumed. "waiting" means a person must act.
+ */
+export function workflowStages(incident: IncidentView, history: IncidentHistory | null): WorkflowStage[] {
+  const items = history?.items ?? []
+  const decisions = (type: string) => items.filter((i) => i.kind === 'decision' && i.title === type)
+  const stateOf = (list: HistoryItem[]): StageState =>
+    list.some((d) => d.outcome === 'executed') ? 'done'
+      : list.some((d) => d.outcome === 'awaiting_approval' || d.outcome === 'escalated') ? 'waiting'
+      : list.some((d) => d.outcome === 'failed') ? 'attention' : 'not_yet'
+  const primary = incident.primary?.report ?? null
+  const recorded = incident.primary?.analysis ?? null
+  const reports = incident.members.filter((m) => m.report)
+  const picture = history?.picture ?? null
+  const pendingContradicting = (picture?.pendingReviews ?? []).some((p) => p.contradicts) || hasContradictingReview(incident.candidates)
+  const assess = decisions('tatpar.assess_incident')
+  const recommend = decisions('raksha.dispatch_unit')
+  const order = incident.orders[0] ?? null
+  const fieldItems = items.filter((i) => i.kind === 'field' || i.kind === 'claim')
+  const notes = items.filter((i) => i.kind === 'notification')
+  const read = notes.filter((n) => n.outcome?.endsWith('· read')).length
+  const resolved = ['resolved', 'closed'].includes(incident.status)
+  const humanRecommendation = recommend.find((d) => d.outcome === 'executed')
+
+  return [
+    { key: 'reported', agent: null, label: 'Citizen report', state: reports.length ? 'done' : 'not_yet',
+      detail: reports.length ? `${reports.length} report${reports.length === 1 ? '' : 's'}` : 'No report' },
+    { key: 'grouped', agent: 'NIRIKSHA', label: 'Grouped into this incident', state: 'done',
+      detail: incident.history.map((h) => `${h.report_id} ${h.cause.replace(/_/g, ' ')}`).join(', ') || incident.id },
+    { key: 'compared', agent: 'NIRIKSHA', label: 'Reports compared',
+      state: !picture ? 'not_yet' : pendingContradicting || picture.conflicts.some((c) => c.severity === 'hard') ? 'attention' : 'done',
+      detail: !picture ? 'No comparison yet' : pendingContradicting ? 'A contradicting report waits for review' : picture.conflicts.length ? `${picture.conflicts.length} conflicting detail(s)` : 'No conflicts' },
+    // The assessment TATPAR recorded (not a live recalculation, which can differ once a dispatch is resolved).
+    { key: 'assessed', agent: 'TATPAR', label: 'Urgency assessed', state: recorded ? 'done' : stateOf(assess),
+      detail: recorded ? `${recorded.suggested_priority} · score ${recorded.score} (recorded)` : stateOf(assess) === 'waiting' ? 'Assessment waiting for a person' : 'Not assessed yet' },
+    { key: 'verified', agent: null, label: 'Report verified by a person', state: primary?.verificationStatus === 'verified' ? 'done' : 'waiting',
+      detail: primary?.verificationStatus ?? 'unknown' },
+    { key: 'recommended', agent: 'RAKSHA', label: 'Response recommended',
+      state: recommend.length === 0 ? (order ? 'done' : 'not_yet') : stateOf(recommend) === 'not_yet' ? 'attention' : stateOf(recommend),
+      detail: recommend.length === 0 ? (order ? 'Dispatched directly by a person' : 'After verification') : recommend.at(-1)?.approval ?? '' },
+    { key: 'dispatched', agent: null, label: 'Dispatch approved by a person', state: order ? 'done' : recommend.some((d) => d.outcome === 'awaiting_approval') ? 'waiting' : 'not_yet',
+      detail: order ? `${order.unit_name} · ${humanRecommendation?.approval ?? `by ${order.assigned_by}`}` : 'No dispatch yet' },
+    { key: 'responder', agent: null, label: 'Responder on it', state: fieldItems.length ? 'done' : 'not_yet',
+      detail: fieldItems.length ? fieldItems[0].title : 'No field update yet' },
+    { key: 'notified', agent: 'SANDESH', label: 'Citizen notified in the app', state: notes.length ? 'done' : 'not_yet',
+      detail: notes.length ? `${notes.length} notification${notes.length === 1 ? '' : 's'} · ${read} read` : 'None yet' },
+    { key: 'resolved', agent: null, label: 'Resolved', state: resolved ? 'done' : 'not_yet', detail: incident.status.replace(/_/g, ' ') },
+  ]
+}

@@ -7,7 +7,7 @@ import { ops } from '../data'
 import {
   ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
-import { CandidateComparison, ConflictPanel, IncidentTimeline } from './IncidentAnalysis'
+import { CandidateComparison, ConflictPanel, IncidentTimeline, WorkflowStrip } from './IncidentAnalysis'
 import { useIncidentHistory } from './useIncidentHistory'
 import { ActionStatusTag, Age, DecisionCard, DismissReportAction, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
@@ -38,6 +38,7 @@ export default function IncidentWorkspace() {
     <div className="ops-page">
       <BackLink />
       <IncidentHero incident={incident} />
+      <WorkflowStrip incident={incident} history={history.history} />
       {incident.simulated && <Notice tone="warn">Simulated incident. It is not a real emergency and is kept separate from real records.</Notice>}
       {mergedInto && <Notice tone="warn">This incident was merged into <IncidentLink id={mergedInto} />. Its history is kept here.</Notice>}
       {incident.row.primary_review_reason && <Notice tone="warn">Primary report needs review: {incident.row.primary_review_reason}</Notice>}
@@ -382,7 +383,10 @@ function IncidentHero({ incident }: { incident: IncidentView }) {
     return values.length ? values.reduce((a, b) => a + b, 0) : null
   }
   const place = [incident.location?.label, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'
+  // TATPAR's recorded assessment first; the live recalculation only when none is recorded yet.
+  const recorded = incident.primary?.analysis ?? null
   const analysis = incident.primary?.report?.analysis
+  const score = recorded ? recorded.score : analysis ? analysis.score : null
   return (
     <div className="ops-spot ops-plain-card">
       <header className="ops-hero">
@@ -401,7 +405,7 @@ function IncidentHero({ incident }: { incident: IncidentView }) {
         <dl className="ops-hero-figures">
           <div><dt>Reported affected</dt><dd>{sum('peopleAffected') ?? '—'}</dd></div>
           <div><dt>Reported trapped</dt><dd className={sum('peopleTrapped') ? 'is-bad' : ''}>{sum('peopleTrapped') ?? '—'}</dd></div>
-          <div><dt>TATPAR score</dt><dd>{analysis ? analysis.score : '—'}</dd></div>
+          <div><dt>TATPAR score</dt><dd title={recorded ? 'Recorded by TATPAR' : analysis ? 'Calculated now; not yet recorded' : undefined}>{score ?? '—'}</dd></div>
           <div><dt>Unit</dt><dd className="ops-hero-unit">{incident.activeOrder ? incident.activeOrder.unit_name : 'None assigned'}</dd></div>
         </dl>
       </header>

@@ -6,7 +6,7 @@ import SituationMap from '../SituationMap'
 import { actionPhrase, SEVERITY_COLOUR } from '../identity'
 import {
   AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, FIELD_STATUS_LABEL, fieldReportsFor, inScope,
-  hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, messageDelivery, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
+  hasContradictingReview, hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, messageDelivery, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
 } from '../model'
 import { useOps } from '../OpsContext'
 import { Age, DecisionCard, PriorityTag, RangeBadge, SimTag } from '../ui'
@@ -155,7 +155,9 @@ function QueueItem({ incident: i, units, now, selected, onSelect }: { incident: 
         {report?.verificationStatus === 'verified'
           ? <span className="cc-badge is-ok"><BadgeCheck size={12} aria-hidden="true" />Verified</span>
           : <span className="cc-badge is-warn"><CircleHelp size={12} aria-hidden="true" />Not verified</span>}
-        {review && <span className="cc-badge is-held"><GitMerge size={12} aria-hidden="true" />Possible duplicate: review</span>}
+        {review && (hasContradictingReview(i.candidates)
+          ? <span className="cc-badge is-bad"><GitMerge size={12} aria-hidden="true" />Contradicting report: review</span>
+          : <span className="cc-badge is-held"><GitMerge size={12} aria-hidden="true" />Possible duplicate: review</span>)}
         {order
           ? <span className="cc-badge is-ok"><Route size={12} aria-hidden="true" />{order.unit_name} {stage(order.status)} · {etaText(order, unit, i)}</span>
           : <span className="cc-badge is-bad"><Users size={12} aria-hidden="true" />No team</span>}

@@ -153,6 +153,20 @@ test('one citizen report runs through every agent, a person, a responder and bac
   assert.ok(pic, 'incident picture recorded')
   assert.equal(pic.picture.reports[0].reportId, report)
   assert.equal((await waiting(report)).length, 0, 'nothing left waiting')
+
+  // 10. A judge can follow it all in the Command Centre's history: who decided what, and what the citizen saw.
+  const h = await ok(admin, 'ops_incident_history', { p_incident: incident })
+  const decided = (type) => h.items.filter((x) => x.kind === 'decision' && x.title === type)
+  for (const type of ['niriksha.consolidate_report', 'tatpar.assess_incident', 'raksha.dispatch_unit', 'raksha.review_response']) {
+    assert.ok(decided(type).some((x) => x.outcome === 'executed' && /by Duty Officer/.test(x.approval)), `${type} approved by a named person`)
+  }
+  assert.ok(decided('sandesh.citizen_update').every((x) => x.outcome === 'executed'))
+  assert.ok(h.items.some((x) => x.kind === 'claim' && x.actor === 'Responder Kiran'))
+  assert.ok(h.items.some((x) => x.kind === 'field' && /blocked/.test(x.title) && /Bridge road under water/.test(x.detail ?? '')), 'staff see the responder note')
+  const shown = h.items.filter((x) => x.kind === 'notification')
+  assert.ok(shown.length >= 7 && shown.every((x) => /shown in the app/.test(x.outcome)))
+  assert.ok(h.picture && h.picture.reports[0].reportId === report, 'NIRIKSHA comparison recorded')
+  for (let i = 1; i < h.items.length; i++) assert.ok(h.items[i - 1].at >= h.items[i].at, 'chronological')
   const audit = await t.query(`select distinct action from public.audit_records where entity_id in ($1, $2)`, [report, order.id])
   for (const action of ['report_created', 'report_claimed', 'sena_unit_dispatched', 'sena_dispatch_resolved']) {
     assert.ok(audit.some((a) => a.action === action), `audit ${action}`)

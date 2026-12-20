@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, CircleHelp, GitCompare, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Clock3, GitCompare, ShieldAlert } from 'lucide-react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { buildTimeline, mergeTimeline, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
+import { buildTimeline, mergeTimeline, workflowStages, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
 import { Age, Empty, Panel, SimTag } from '../ui'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -177,5 +177,29 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
       )}
       {c.agreements.length > 0 && <p className="ops-muted">Agree: {c.agreements.join(' · ')}</p>}
     </div>
+  )
+}
+
+const STAGE_ICON = { done: CheckCircle2, waiting: Clock3, attention: AlertTriangle, not_yet: CircleDashed } as const
+const STAGE_WORD = { done: 'Done', waiting: 'Waiting for a person', attention: 'Needs attention', not_yet: 'Not yet' } as const
+
+/** Where this incident stands in the ABHEDYA workflow, read from the records. */
+export function WorkflowStrip({ incident, history }: { incident: IncidentView; history: IncidentHistory | null }) {
+  const stages = workflowStages(incident, history)
+  return (
+    <section className="ops-workflow" aria-label="Workflow">
+      <ol>
+        {stages.map((s) => {
+          const Icon = STAGE_ICON[s.state]
+          return (
+            <li key={s.key} className={`is-${s.state}`} title={`${STAGE_WORD[s.state]}: ${s.detail}`}>
+              <Icon size={15} aria-hidden="true" />
+              <span className="ops-workflow-label">{s.agent && <strong>{s.agent} · </strong>}{s.label}</span>
+              <span className="ops-workflow-detail"><span className="ops-sr">{STAGE_WORD[s.state]}: </span>{s.detail}</span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
