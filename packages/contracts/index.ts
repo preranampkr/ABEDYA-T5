@@ -29,6 +29,7 @@ export const EVENT_TYPES = [
   'dispatch.stage_changed',
   'dispatch.resolved',
   'dispatch.reassigned',
+  'dispatch.cancelled',
   'field.reported',
   'action.awaiting_approval',
   'action.escalated',
@@ -94,7 +95,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     nativeName: 'संदेश',
     title: 'Communication and Alerts',
     responsibility: 'Publishes citizen updates and public alerts built only from verified system facts.',
-    consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'risk.assessed'],
+    consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'dispatch.cancelled', 'risk.assessed'],
     proposes: ['sandesh.citizen_update', 'sandesh.public_alert'],
   },
 }

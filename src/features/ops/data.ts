@@ -133,6 +133,9 @@ export const ops = {
   // RAKSHA (dispatch functions lock, validate and audit server-side).
   dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string, guard: MutationGuard) =>
     guardedPost('/api/sena', { action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief') }, guard),
+  /** Stand down an active dispatch with a reason (idempotent; the unit is released, the report returns to review). */
+  cancelDispatch: (reportId: string, expectedOrderId: string, reason: string, guard: MutationGuard) =>
+    guardedPost('/api/sena', { action: 'cancel', incidentId: reportId, expectedOrderId, reason: requireReason(reason) }, guard),
   reassign: (reportId: string, expectedOrderId: string, newUnitId: string, reason: string) =>
     apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'reassign', incidentId: reportId, expectedOrderId, newUnitId, reason: requireReason(reason) }) }),
 

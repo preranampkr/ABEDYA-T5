@@ -110,6 +110,9 @@ export interface OrderRow {
   released_at?: string | null
   superseded_by?: string | null
   reassignment_reason?: string | null
+  cancelled_at?: string | null
+  cancelled_by_label?: string | null
+  cancellation_reason?: string | null
 }
 
 export interface LinkRow { order_id: string; incident_id: string; order_priority: Priority }
@@ -624,6 +627,7 @@ export function buildTimeline(incident: IncidentView, events: EventRow[]): Timel
   }
   for (const o of incident.orders) {
     entries.push({ at: o.dispatched_at, kind: 'order', title: `${o.unit_name} assigned (${o.priority})`, detail: o.mission_brief, actor: o.assigned_by, tone: 'good', simulated: sim })
+    if (o.cancelled_at) entries.push({ at: o.cancelled_at, kind: 'order', title: `Dispatch ${o.id} cancelled; ${o.unit_name} released`, detail: o.cancellation_reason ?? null, actor: o.cancelled_by_label ?? null, tone: 'warn', simulated: sim })
     for (const log of o.field_logs ?? []) entries.push({ at: log.at, kind: 'field_log', title: log.stage ? `Field update: ${log.stage.replace(/_/g, ' ')}` : 'Field log', detail: log.text, actor: log.by, tone: 'neutral', simulated: sim })
   }
   for (const m of incident.messages) {

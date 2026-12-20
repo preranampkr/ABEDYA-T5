@@ -53,7 +53,7 @@ export const sandesh: Agent = {
 
     // Order events go to every active, non-disputed member of the order's incident: one
     // message per recipient report, each keyed so a replay never sends it twice.
-    if (event.type === 'dispatch.committed' || event.type === 'dispatch.stage_changed' || event.type === 'dispatch.resolved') {
+    if (event.type === 'dispatch.committed' || event.type === 'dispatch.stage_changed' || event.type === 'dispatch.resolved' || event.type === 'dispatch.cancelled') {
       const orderId = String(event.payload.orderId)
       const status = String(event.payload.status)
       if (event.type === 'dispatch.stage_changed' && !STAGE_TEXT[status]) return []
@@ -76,6 +76,11 @@ export const sandesh: Agent = {
         } else if (event.type === 'dispatch.stage_changed') {
           template = `${prefix}Update for ${about}: ${unitName} ${STAGE_TEXT[status]}.`
           key = `sandesh.stage:${orderId}:${status}:${recipient}`
+        } else if (event.type === 'dispatch.cancelled') {
+          // The cancellation reason is internal; the citizen hears what it means for them.
+          template = `${prefix}Update for ${about}: ${unitName} has been stood down. Responders are arranging the next step. ` +
+            'If anyone is in danger, call 112.'
+          key = `sandesh.cancelled:${orderId}:${recipient}`
         } else {
           template = `${prefix}Update for ${about}: the response mission has been completed. ` +
             'If you still need help, submit a new SANKET report.'

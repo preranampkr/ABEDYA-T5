@@ -268,6 +268,7 @@ function OrderCard({ order, incidentPriority }: { order: OrderRow; incidentPrior
       {below && <Notice tone="warn">The incident is now {incidentPriority}; this order was planned at {order.priority}. RAKSHA raises this for a person to review; the order is never changed automatically.</Notice>}
       <p>{order.mission_brief}</p>
       {order.reassignment_reason && <p className="ops-muted">Reassigned: {order.reassignment_reason}</p>}
+      {order.cancelled_at && <Notice tone="warn">Cancelled by {order.cancelled_by_label} <Age at={order.cancelled_at} />: {order.cancellation_reason}. The unit was released and the report returned to review.</Notice>}
       {order.field_logs?.length > 0 && (
         <details>
           <summary>Field log ({order.field_logs.length})</summary>
@@ -334,6 +335,11 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
               </label>
             </ReasonAction>
           )}
+          <h3 className="ops-h3">Cancel dispatch</h3>
+          <ReasonAction label="Cancel dispatch" tone="danger" placeholder="Why is this dispatch being stood down? (recorded; at least 10 characters)" confirmLabel="Cancel this dispatch"
+            warning={<>The team is stood down and {incident.activeOrder.unit_name} becomes available. The report goes back to review so it can be dispatched again. The citizen is told the team was stood down, not your reason.</>}
+            onSubmit={(reason) => run('cancel', () => ops.cancelDispatch(incident.activeOrder!.incident_id, incident.activeOrder!.id, reason,
+              { idempotencyKey: keyFor(`cancel:${incident.activeOrder!.id}:${reason.trim()}`), datasetMode: mode }))} />
           {role === 'helper' && <p className="ops-muted">Stage updates and field logs: <Link className="ops-link" to="/helper/sena">RAKSHA field console</Link>.</p>}
         </>
       )}
