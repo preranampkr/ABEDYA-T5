@@ -52,6 +52,39 @@ export function rankUnits(units: CandidateUnit[], required: string[]): Array<Can
     )
 }
 
+interface UnitOption extends CandidateUnit { status: string; assignedIncidentId: string | null }
+export interface ConsideredUnit { id: string; name: string; status: string; distanceKm: number | null; matched: number; reasons: string[] }
+
+/** Why each unit in scope cannot serve the incident now (closest and most capable first). */
+export function explainUnits(options: UnitOption[], required: string[]): ConsideredUnit[] {
+  return options
+    .map((u) => {
+      const matched = required.filter((c) => u.capabilities.includes(c)).length
+      const missing = required.filter((c) => !u.capabilities.includes(c))
+      const reasons: string[] = []
+      if (u.status === 'deployed' || u.assignedIncidentId) reasons.push(`deployed on ${u.assignedIncidentId ?? 'another incident'}`)
+      else if (u.status === 'rest') reasons.push('resting or under maintenance')
+      else if (u.status !== 'available') reasons.push(`status ${u.status}`)
+      if (required.length && matched === 0) reasons.push(`has none of the required capabilities (${required.join(', ')})`)
+      else if (missing.length) reasons.push(`missing ${missing.join(', ')}`)
+      return { id: u.id, name: u.name, status: u.status, distanceKm: u.distanceKm, matched, reasons }
+    })
+    .sort((a, b) => b.matched - a.matched || (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY) || a.id.localeCompare(b.id))
+}
+
+/** Concrete next actions for a person, from the units that could help once free. */
+export function nextSteps(considered: ConsideredUnit[], required: string[]): string[] {
+  const capable = considered.filter((u) => u.matched > 0 || required.length === 0)
+  const steps: string[] = []
+  for (const u of capable.filter((x) => x.reasons.some((r) => r.startsWith('deployed'))).slice(0, 2)) {
+    steps.push(`Free ${u.name}: resolve or cancel its dispatch (${u.reasons.find((r) => r.startsWith('deployed'))})`)
+  }
+  for (const u of capable.filter((x) => x.status === 'rest').slice(0, 2)) steps.push(`Bring ${u.name} back from rest if it can be made ready`)
+  steps.push(`Request a unit with ${required.join(', ') || 'general response'} capability from outside the current pool`)
+  steps.push('If anyone is in immediate danger, coordinate by phone with local responders')
+  return steps
+}
+
 export const raksha: Agent = {
   name: 'RAKSHA',
   async handle(task, { db }) {
@@ -100,28 +133,50 @@ export const raksha: Agent = {
     const priority = incident.incident?.priority ?? incident.priorityOverride ?? incident.assessment?.priority ?? incident.report.urgency
     const place = `${incident.report.locality}, ${incident.report.district}`
 
+    // No unit can serve: say so to a person, with every unit considered and why, instead of a
+    // dispatch proposal without a unit.
+    if (!best) {
+      const considered = explainUnits((await db.rpc<UnitOption[]>('agent_unit_options', { p_report_id: reportId })) ?? [], required)
+      const steps = nextSteps(considered, required)
+      const counts = considered.reduce<Record<string, number>>((m, u) => {
+        const key = u.reasons.some((r) => r.startsWith('deployed')) ? 'deployed elsewhere' : u.status === 'rest' ? 'resting' : u.matched === 0 && required.length ? 'without the capability' : 'other'
+        return { ...m, [key]: (m[key] ?? 0) + 1 }
+      }, {})
+      return [{
+        actionType: 'raksha.no_suitable_unit',
+        targetId: reportId,
+        args: { priority, requiredCapabilities: required, considered: considered.slice(0, 15), nextSteps: steps, distanceBasis: 'straight_line' },
+        rationale: `No available unit can serve ${reportId} (${place}, priority ${priority}): it needs ${required.join(', ') || 'a general response'}. ` +
+          `${considered.length} unit(s) considered${Object.keys(counts).length ? ` (${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}. ` +
+          `Next: ${steps[0]}.`,
+        idempotencyKey: `raksha.no_unit:${reportId}:${task.event.id}`,
+      }]
+    }
+    const missing = required.filter((c) => !best.capabilities.includes(c))
+
     return [
       {
         actionType: 'raksha.dispatch_unit',
         targetId: reportId,
         args: {
-          unitId: best?.id ?? null,
+          unitId: best.id,
           priority,
           requiredCapabilities: required,
           missionBrief:
             `${incident.report.category.replace(/_/g, ' ')} at ${place}. Priority ${priority}. ` +
             `Required: ${required.join(', ') || 'general response'}. Report ${reportId}.`,
           proposedDistanceKm: best?.distanceKm ?? null,
+          distanceBasis: 'straight_line',
+          missingCapabilities: missing,
           alternatives: ranked.slice(1, 4).map((u) => ({ id: u.id, name: u.name, distanceKm: u.distanceKm, matched: u.matched })),
-          noUnitReason: best ? undefined : `No available unit with ${required.join(' or ') || 'any capability'} in scope`,
         },
-        rationale: best
-          ? `${best.name} matches ${best.matched}/${required.length || 0} required capabilities` +
-            (best.distanceKm != null ? `, ${best.distanceKm} km away` : ', distance unknown') +
-            `; ${ranked.length} suitable unit(s) available.`
-          : `No suitable available unit for ${reportId}; escalating for human intervention.`,
+        rationale:
+          `${best.name} matches ${best.matched}/${required.length || 0} required capabilities` +
+          (missing.length ? ` (missing ${missing.join(', ')})` : '') +
+          (best.distanceKm != null ? `, ${best.distanceKm} km away in a straight line` : ', distance unknown') +
+          `; ${ranked.length} suitable unit(s) available.`,
         // A new key per chosen unit lets a retry pick another unit if this one was taken.
-        idempotencyKey: `raksha.dispatch:${reportId}:${best?.id ?? `none:${task.event.id}:${task.attempt}`}`,
+        idempotencyKey: `raksha.dispatch:${reportId}:${best.id}`,
       },
     ]
   },

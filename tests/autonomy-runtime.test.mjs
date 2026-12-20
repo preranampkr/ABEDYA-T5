@@ -181,9 +181,13 @@ test('simulated and real resources can never be mixed', async () => {
   await t.createUnit({ name: 'Real Unit Nearby' })
   assert.equal((await runUntilIdle(runtime())).failed, 0, log.join('\n'))
 
-  const dispatch = (await actionsFor(incident)).find((a) => a.action_type === 'raksha.dispatch_unit')
-  assert.equal(dispatch.status, 'escalated', 'no simulated unit exists, and real units are out of scope')
-  assert.ok(dispatch.guard_results.some((g) => g.guard === 'suitable_unit_found' && g.result === 'fail'))
+  // No simulated unit exists and real units are out of scope: RAKSHA escalates "no suitable unit"
+  // (20270102000200) instead of filing a dispatch proposal without a unit.
+  const raksha = (await actionsFor(incident)).filter((a) => a.action_type.startsWith('raksha.'))
+  assert.ok(!raksha.some((a) => a.action_type === 'raksha.dispatch_unit'), 'no dispatch proposal without a unit')
+  const noUnit = raksha.find((a) => a.action_type === 'raksha.no_suitable_unit')
+  assert.equal(noUnit.status, 'escalated', 'a person must arrange the response')
+  assert.ok(noUnit.args.considered.every((u) => !/Real Unit/.test(u.name)), 'real units are never considered for a simulated incident')
 
   const realUnit = await t.createUnit({ name: 'Real Unit Two' })
   const direct = await t.rpc(helper, 'sena_commit_assignment', {

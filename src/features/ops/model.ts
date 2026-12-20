@@ -1089,6 +1089,7 @@ export function workflowStages(incident: IncidentView, history: IncidentHistory 
   const pendingContradicting = (picture?.pendingReviews ?? []).some((p) => p.contradicts) || hasContradictingReview(incident.candidates)
   const assess = decisions('tatpar.assess_incident')
   const recommend = decisions('raksha.dispatch_unit')
+  const noUnit = decisions('raksha.no_suitable_unit')
   const order = incident.orders[0] ?? null
   const fieldItems = items.filter((i) => i.kind === 'field' || i.kind === 'claim')
   const notes = items.filter((i) => i.kind === 'notification')
@@ -1110,8 +1111,10 @@ export function workflowStages(incident: IncidentView, history: IncidentHistory 
     { key: 'verified', agent: null, label: 'Report verified by a person', state: primary?.verificationStatus === 'verified' ? 'done' : 'waiting',
       detail: primary?.verificationStatus ?? 'unknown' },
     { key: 'recommended', agent: 'RAKSHA', label: 'Response recommended',
-      state: recommend.length === 0 ? (order ? 'done' : 'not_yet') : stateOf(recommend) === 'not_yet' ? 'attention' : stateOf(recommend),
-      detail: recommend.length === 0 ? (order ? 'Dispatched directly by a person' : 'After verification') : recommend.at(-1)?.approval ?? '' },
+      state: !order && noUnit.length && !recommend.some((d) => d.outcome === 'awaiting_approval') ? 'attention'
+        : recommend.length === 0 ? (order ? 'done' : 'not_yet') : stateOf(recommend) === 'not_yet' ? 'attention' : stateOf(recommend),
+      detail: !order && noUnit.length && !recommend.some((d) => d.outcome === 'awaiting_approval') ? 'No suitable unit is free: see RAKSHA'
+        : recommend.length === 0 ? (order ? 'Dispatched directly by a person' : 'After verification') : recommend.at(-1)?.approval ?? '' },
     { key: 'dispatched', agent: null, label: 'Dispatch approved by a person', state: order ? 'done' : recommend.some((d) => d.outcome === 'awaiting_approval') ? 'waiting' : 'not_yet',
       detail: order ? `${order.unit_name} · ${humanRecommendation?.approval ?? `by ${order.assigned_by}`}` : 'No dispatch yet' },
     { key: 'responder', agent: null, label: 'Responder on it', state: fieldItems.length ? 'done' : 'not_yet',

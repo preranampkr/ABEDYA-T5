@@ -161,7 +161,9 @@ test('unlinking after dispatch keeps all history, re-flows the report and stops 
   // The separated report flows like any new incident: assessed, verified, and (no unit left) escalated to a human.
   const actions = await t.query(`select action_type, status from public.agent_actions where target_id = $1 order by created_at`, [s.duplicate])
   assert.ok(actions.some((a) => a.action_type === 'tatpar.verify_incident' && a.status === 'executed'))
-  assert.ok(actions.some((a) => a.action_type === 'raksha.dispatch_unit' && a.status === 'escalated'))
+  // No unit left: RAKSHA escalates "no suitable unit" (20270102000200), never a dispatch proposal without a unit.
+  assert.ok(actions.some((a) => a.action_type === 'raksha.no_suitable_unit' && a.status === 'escalated'))
+  assert.ok(!actions.some((a) => a.action_type === 'raksha.dispatch_unit'))
 })
 
 test('a disputed primary is reviewed by a person; replacement keeps the order and never dispatches twice', async () => {

@@ -344,6 +344,30 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
         </>
       )}
       {blocker && !incident.activeOrder && <p className="ops-muted">{blocker}</p>}
+      {!incident.activeOrder && (() => {
+        const noUnit = incident.actions.filter((a) => a.action_type === 'raksha.no_suitable_unit').sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+        if (!noUnit) return null
+        const args = (noUnit.args ?? {}) as { requiredCapabilities?: string[]; considered?: Array<{ id: string; name: string; distanceKm: number | null; reasons: string[] }>; nextSteps?: string[] }
+        return (
+          <section className="ops-stack">
+            <Notice tone="warn"><strong>No suitable unit is free.</strong> RAKSHA found no available unit with {(args.requiredCapabilities ?? []).join(', ') || 'the needed capabilities'}. Nothing was dispatched; the citizen was told no team is assigned yet.</Notice>
+            {(args.nextSteps ?? []).length > 0 && (
+              <>
+                <h3 className="ops-h3">Next steps</h3>
+                <ol className="ops-list ops-list-compact">{args.nextSteps!.map((s) => <li key={s}>{s}</li>)}</ol>
+              </>
+            )}
+            {(args.considered ?? []).length > 0 && (
+              <details>
+                <summary>Units considered ({args.considered!.length}) and why each was not suitable</summary>
+                <ul className="ops-list ops-list-compact">
+                  {args.considered!.map((u) => <li key={u.id}><strong>{u.name}</strong>{u.distanceKm !== null ? ` · ${u.distanceKm} km straight-line` : ''}: {u.reasons.join('; ') || 'suitable'}</li>)}
+                </ul>
+              </details>
+            )}
+          </section>
+        )
+      })()}
     </Panel>
   )
 }

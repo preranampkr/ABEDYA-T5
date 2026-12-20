@@ -46,6 +46,7 @@ export const ACTION_TYPES = [
   'tatpar.review_incident_priority',
   'raksha.dispatch_unit',
   'raksha.review_response',
+  'raksha.no_suitable_unit',
   'sandesh.citizen_update',
   'sandesh.public_alert',
 ] as const
@@ -88,7 +89,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     title: 'Resource Allocation and Dispatch',
     responsibility: 'Matches available response units to verified incidents and commits dispatches.',
     consumes: ['incident.verified', 'incident.priority_changed', 'field.reported'],
-    proposes: ['raksha.dispatch_unit', 'raksha.review_response'],
+    proposes: ['raksha.dispatch_unit', 'raksha.review_response', 'raksha.no_suitable_unit'],
   },
   SANDESH: {
     name: 'SANDESH',
