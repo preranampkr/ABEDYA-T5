@@ -31,6 +31,7 @@ const VALID_IDENTIFIER = /^[a-z_][a-z0-9_]*$/
 /**
  * Applies every migration. With `stopBefore` (a migration file name prefix), stops before
  * that migration; `applyRemaining()` then applies the rest, so a test can seed data first.
+ * `applyRemaining(untilBefore)` stops before the migration with that prefix instead.
  */
 export async function createTestDb({ stopBefore = null } = {}) {
   const db = new PGlite()
@@ -43,8 +44,10 @@ export async function createTestDb({ stopBefore = null } = {}) {
     await db.exec(await readFile(new URL(file, MIGRATIONS_DIR), 'utf8'))
   }
   const wrapped = wrap(db, files)
-  wrapped.applyRemaining = async () => {
-    for (const file of cut < 0 ? [] : files.slice(cut)) {
+  wrapped.applyRemaining = async (untilBefore = null) => {
+    const end = untilBefore ? files.findIndex((name) => name.startsWith(untilBefore)) : files.length
+    if (end < 0) throw new Error(`No migration starts with ${untilBefore}`)
+    for (const file of cut < 0 ? [] : files.slice(cut, end)) {
       await db.exec(await readFile(new URL(file, MIGRATIONS_DIR), 'utf8'))
     }
   }

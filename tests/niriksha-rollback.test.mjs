@@ -10,6 +10,9 @@ import { runUntilIdle } from '../worker/runtime.ts'
 import { templateComposer } from '../worker/composer.ts'
 
 const PHASE_2 = '20261220000500'
+// The recovery script undoes Phase 2 as it shipped, so the test stops at the migration after it;
+// later migrations build on Phase 2 and are not what this script restores.
+const AFTER_PHASE_2 = '20261221000100'
 const RECOVERY = new URL('../supabase/rollback/20261220000500_niriksha_consolidation_disable.sql', import.meta.url)
 const REPLACED = ['agent_action_scope', 'agent_check_guards', 'agent_incident_context', 'agent_run_action']
 const PHASE_2_TABLES = ['niriksha_incidents', 'niriksha_incident_reports', 'niriksha_match_candidates',
@@ -44,7 +47,7 @@ const counts = async (t, tables) => Object.fromEntries(await Promise.all(tables.
 test('the recovery script restores pre-Phase-2 behaviour and keeps all history', async () => {
   const t = await createTestDb({ stopBefore: PHASE_2 })
   const baseline = await behaviour(t)
-  await t.applyRemaining()
+  await t.applyRemaining(AFTER_PHASE_2)
   assert.notDeepEqual(await behaviour(t), baseline, 'Phase 2 changed behaviour')
 
   // Use Phase 2: a linked pair, a dispatch and an executed Phase 2 action in the audit trail.
@@ -54,9 +57,16 @@ test('the recovery script restores pre-Phase-2 behaviour and keeps all history',
   const run = await n.run()
   const a = await n.report(run, victim, { summary: 'Temple school roof boat ladder crowd' })
   const b = await n.report(run, victim, { kmNorth: 0.1, summary: 'Temple school roof boat ladder crowd' })
+  // Today's worker needs functions added after Phase 2, so only the first report is consolidated by
+  // it here; the second is linked through the Phase 2 interface itself (the same proposal NIRIKSHA makes).
   await runUntilIdle({ db: workerDb(t), composer: templateComposer, worker: 'w', agents: ['NIRIKSHA'] })
+  await t.query(`update public.agent_tasks set status = 'dead' where agent = 'NIRIKSHA' and status = 'pending'`)
+  const linked = (await t.rpc(null, 'agent_propose_action', { p_task_id: null, p_agent: 'NIRIKSHA', p_action_type: 'niriksha.consolidate_report', p_target_id: b,
+    p_args: { reportId: b, decision: 'link', incidentId: (await n.membership(a)).incident_id, score: 0.9, candidates: [] },
+    p_rationale: 'Same place and description as the first report.', p_idempotency_key: `rollback-test-link-${b}` }, 'service_role')).data
+  assert.equal(linked?.ok, true, JSON.stringify(linked))
   const executed = await t.query(`select target_id from public.agent_actions where action_type = 'niriksha.consolidate_report' and status = 'executed' order by id`)
-  assert.deepEqual(executed.map((r) => r.target_id), [a, b], 'Phase 2 actions are in the audit trail')
+  assert.deepEqual(executed.map((r) => r.target_id).sort(), [a, b].sort(), 'Phase 2 actions are in the audit trail') // ids are random UUIDs: compare as sets
   assert.equal((await n.membership(b)).incident_id, (await n.membership(a)).incident_id)
   await t.query(`update public.sanket_reports set verification_status = 'verified', verified_at = now(), verified_by_agent = 'TATPAR agent' where id = $1`, [a])
   const unitBefore = (await n.service('sim_create_unit', { p_run_id: run, p_unit: { name: 'U1', agency: 'SDRF', capabilities: ['water_rescue'],

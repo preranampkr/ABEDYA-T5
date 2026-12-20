@@ -9,6 +9,7 @@
     "test": "node --test --test-concurrency=6 tests/*.test.mjs",
     "test:concurrency": "node --test tests/concurrency/*.test.mjs",
     "lint": "oxlint",
+    "verify": "node scripts/verify.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
