@@ -129,7 +129,7 @@ function mapAssessment(value: unknown): PriorityAssessment | null {
     })),
     unknownFactors: array(value.unknownFactors).filter((item): item is string => typeof item === 'string'),
     assessedAt: text(value.assessedAt),
-    algorithmVersion: 'medha-rules-v1',
+    algorithmVersion: text(value.algorithmVersion, 'medha-rules-v1'),
   }
 }
 

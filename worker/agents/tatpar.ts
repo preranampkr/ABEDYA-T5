@@ -12,6 +12,14 @@ import { loadIncident, type Agent } from './types.ts'
  * field report named in the rationale. Supplies-only and "en route" reports carry
  * no such information and are ignored.
  */
+interface PriorityPreview {
+  stored: { priority: string; score: number; confidence: number; algorithmVersion: string } | null
+  preview: { priority: string; score: number; confidence: number }
+  changed: boolean
+  addedFactors: Array<{ key: string; label: string; points: number }>
+  removedFactors: string[]
+}
+
 export const tatpar: Agent = {
   name: 'TATPAR',
   async handle(task, { db }) {
@@ -25,13 +33,23 @@ export const tatpar: Agent = {
       const p = task.event.payload as { status?: string; note?: string | null; actorLabel?: string; fieldReportId?: number | string }
       const note = typeof p.note === 'string' ? p.note.trim() : ''
       if (!(p.status === 'blocked' || p.status === 'on_scene' || note)) return []
+      // Propose a reassessment only when the field evidence would change the stored one.
+      const preview = await db.rpc<PriorityPreview>('agent_priority_preview', { p_report_id: reportId })
+      if (!preview?.changed) return []
       const said = note ? `: "${note}"` : ''
+      const before = preview.stored ? `${preview.stored.priority} (score ${preview.stored.score}, confidence ${Math.round(preview.stored.confidence * 100)}%)` : 'not yet assessed'
+      const after = `${preview.preview.priority} (score ${preview.preview.score}, confidence ${Math.round(preview.preview.confidence * 100)}%)`
+      const evidence = [
+        ...preview.addedFactors.map((f) => `+ ${f.label}${f.points ? ` (${f.points > 0 ? '+' : ''}${f.points})` : ''}`),
+        ...preview.removedFactors.map((k) => `- ${k.replace(/-/g, ' ')} no longer applies`),
+      ].join('; ')
       return [
         {
           actionType: 'tatpar.assess_incident',
           targetId: reportId,
-          args: { reportId, fieldReportId: p.fieldReportId ?? null, fieldStatus: p.status ?? null },
-          rationale: `Field report from ${p.actorLabel ?? 'a responder'} (${String(p.status ?? 'note').replace(/_/g, ' ')})${said}. Re-running the authoritative assessment for ${reportId}.`,
+          args: { reportId, fieldReportId: p.fieldReportId ?? null, fieldStatus: p.status ?? null, before: preview.stored, after: preview.preview },
+          rationale: `Field report from ${p.actorLabel ?? 'a responder'} (${String(p.status ?? 'note').replace(/_/g, ' ')})${said}. ` +
+            `Assessment would change from ${before} to ${after}${evidence ? `. Evidence: ${evidence}` : ''}.`,
           idempotencyKey: `tatpar.assess:${reportId}:${task.event.id}`,
         },
       ]
