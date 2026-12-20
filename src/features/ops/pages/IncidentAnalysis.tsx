@@ -12,10 +12,24 @@ const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`
  * NIRIKSHA's picture of the incident: how its reports agree, disagree, corroborate each other
  * or stand alone. Built by the server from the reports only; nothing here is inferred in the browser.
  */
-export function ConflictPanel({ picture, loading, error }: { picture: IncidentPicture | null; loading: boolean; error: string | null }) {
+export function ConflictPanel({ incidentId, picture, loading, error }: { incidentId: string; picture: IncidentPicture | null; loading: boolean; error: string | null }) {
+  const { run, busy } = useOps()
+  const [failure, setFailure] = useState<string | null>(null)
   return (
     <Panel agent="NIRIKSHA" title="What the reports say" subtitle="NIRIKSHA's comparison of this incident's reports: agreements, contradictions and what is still unconfirmed"
-      loading={loading} error={error} empty={!picture} emptyText="No comparison recorded yet. It is recorded when a report joins or leaves the incident, or is verified.">
+      loading={loading} error={error}>
+      {!picture && !loading && !error && (
+        <div className="ops-stack">
+          <p className="ops-muted">No comparison recorded yet. NIRIKSHA records one when a report joins or leaves the incident, or is verified.</p>
+          <div>
+            <button type="button" className="ops-btn ops-btn-neutral" disabled={busy !== null}
+              onClick={async () => setFailure(await run('compare', () => ops.refreshIncidentPicture(incidentId)))}>
+              <GitCompare size={14} aria-hidden="true" /> Compare reports now
+            </button>
+          </div>
+          {failure && <p className="ops-state ops-state-error" role="alert">{failure}</p>}
+        </div>
+      )}
       {picture && (
         <div className="ops-stack">
           <p className="ops-picture-summary">{picture.summary}</p>

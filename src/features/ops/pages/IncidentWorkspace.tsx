@@ -55,7 +55,7 @@ export default function IncidentWorkspace() {
         </Panel>
       </div>
 
-      <ConflictPanel picture={history.history?.picture ?? null} loading={history.loading} error={history.error} />
+      <ConflictPanel incidentId={incident.id} picture={history.history?.picture ?? null} loading={history.loading} error={history.error} />
 
       <div className="ops-grid ops-grid-2">
         <NirikshaPanel incident={incident} />

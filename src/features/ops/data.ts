@@ -154,6 +154,7 @@ export const ops = {
 
   // Incident history and NIRIKSHA analysis (read-only, staff).
   incidentHistory: (incidentId: string) => callRpc('ops_incident_history', { p_incident: incidentId }) as Promise<IncidentHistory | null>,
+  refreshIncidentPicture: (incidentId: string) => callOutcomeRpc('ops_refresh_incident_picture', { p_incident: incidentId }),
   candidateComparison: (candidateId: number) => callRpc('niriksha_candidate_comparison', { p_candidate_id: candidateId }) as Promise<ReportComparison | null>,
 
   // Administrators: close a report that needs no response (no assignment or rescue is recorded).
