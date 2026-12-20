@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { PreparedWrite, SendOutcome } from './outbox'
 import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, IncidentEvidence, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
 
 /**
@@ -6,7 +7,7 @@ import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, Inciden
  * (/api/companion); `demo` is an in-browser simulation that never makes a network
  * call (practice only). The screens are identical; only the source differs.
  */
-export interface CompanionSource {
+export interface CompanionSource extends CompanionSourceOffline {
   kind: 'live' | 'demo'
   /** 'public': an anonymous reporting session, never the main ABHEDYA sign-in. */
   audience?: 'public'
@@ -36,6 +37,14 @@ export interface CompanionSource {
     expectedSuppliesVersion?: number
     datasetMode: DatasetMode
   }): Promise<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number; replayed: boolean }>
+}
+
+
+export interface CompanionSourceOffline {
+  /** The request a write would make, keyed as its first attempt (live sources only). */
+  prepare?(kind: PreparedWrite['kind'], payload: ReportDraft | Parameters<CompanionSource['fieldUpdate']>[0]): PreparedWrite
+  /** Sends a prepared write with its own key (live sources only). */
+  sendPrepared?(write: PreparedWrite): Promise<SendOutcome>
 }
 
 export const CompanionSourceContext = createContext<CompanionSource | null>(null)

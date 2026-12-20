@@ -8,6 +8,8 @@ import type { AreaContext, Category, MyReport, Need, ReportDraft, Urgency } from
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
 import { EmailAccessCard, NotificationsPanel } from './CitizenInbox'
+import { OutboxPanel } from './OutboxPanel'
+import { isOffline, useOutbox } from './useOutbox'
 
 const SEVERITY: Array<{ value: Urgency; label: string; hint: string }> = [
   { value: 'critical', label: 'Life in danger', hint: 'Someone is trapped, injured or in the water' },
@@ -53,6 +55,8 @@ export default function VictimMode() {
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<{ reportId: string; replayed: boolean; unverified: boolean } | null>(null)
   const [context, setContext] = useState<AreaContext | null>(null)
+  const box = useOutbox(companion)
+  const [queued, setQueued] = useState(false)
   // Bumped after an email sign-in or sign-out so the lists reload for the new session.
   const [accessVersion, setAccessVersion] = useState(0)
 
@@ -81,12 +85,23 @@ export default function VictimMode() {
       ...(trapped ? { reportedImpacts: { peopleTrapped: Number(trapped) } } : {}),
       reporter: { name: name.trim(), phone: phone.trim(), contactPreference: 'phone' },
     }
+    const label = `${urgency === 'critical' ? 'SOS' : 'Report'}: ${draft.summary.slice(0, 80)}`
+    // No signal: keep it on the phone with the key it would have been sent with.
+    const keep = () => {
+      if (!box.available || !companion.prepare) return false
+      box.queue(companion.prepare('report', draft), label)
+      setQueued(true)
+      return true
+    }
+    if (isOffline() && keep()) return
     setSubmitting(true)
     try {
       const result = await companion.submitReport(draft)
       setSubmitted({ reportId: result.reportId, replayed: result.replayed, unverified: result.identity === 'unverified' })
       setContext(await companion.context({ lat: coords?.lat, lng: coords?.lng, locality: draft.location.locality, district: draft.location.district }).catch(() => null))
     } catch (err) {
+      // The request may or may not have arrived: the outbox resends it with the same key, so it is never duplicated.
+      if (err instanceof CompanionError && err.code === 'network_error' && keep()) return
       setError(err instanceof CompanionError && err.code === 'idempotency_key_reused'
         ? 'This report changed while it was being sent. Check the details and send it again.'
         : err instanceof Error ? err.message : 'The report could not be sent. Try again; it will not be duplicated.')
@@ -95,11 +110,18 @@ export default function VictimMode() {
     }
   }
 
-  const reset = () => { setSubmitted(null); setSummary(''); setDetails(''); setTrapped(''); setContext(null) }
+  const reset = () => { setQueued(false); setSubmitted(null); setSummary(''); setDetails(''); setTrapped(''); setContext(null) }
 
   return (
     <div className="cmp-stack">
-      {!submitted ? (
+      <OutboxPanel box={box} kind="report" />
+      {queued ? (
+        <section className="cmp-card cmp-queued" aria-live="assertive">
+          <h2><Siren size={18} aria-hidden="true" /> Saved on this phone: NOT SENT YET</h2>
+          <p className="cmp-note"><strong>Responders cannot see this report until it is sent.</strong> It goes automatically as soon as there is signal, and it will not be duplicated. If anyone is in danger, call 112 now.</p>
+          <button type="button" className="cmp-btn" onClick={reset}>Write another report</button>
+        </section>
+      ) : !submitted ? (
         <form className="cmp-card cmp-form" onSubmit={(e) => void submit(e)}>
           <h2><Siren size={18} aria-hidden="true" /> Report an emergency</h2>
           <p className="cmp-note"><strong>In immediate danger?</strong> Call 112 as well. This report reaches district responders; it is not a phone call.</p>

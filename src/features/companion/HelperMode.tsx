@@ -6,6 +6,17 @@ import type { Assignment, DatasetMode, FieldStatus, IncidentEvidence } from './a
 import { SUPPLY_ITEMS, type SupplyItem } from './supplies'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
+import { OutboxPanel } from './OutboxPanel'
+import { isOffline, useOutbox } from './useOutbox'
+
+// The last assignments seen, so a responder who loses signal still sees where to go.
+const ASSIGNMENTS_CACHE = 'abhedya.companion.assignments.v1'
+const cacheAssignments = (mode: DatasetMode, items: Assignment[]) => {
+  try { localStorage.setItem(`${ASSIGNMENTS_CACHE}:${mode}`, JSON.stringify({ at: new Date().toISOString(), items })) } catch { /* storage blocked */ }
+}
+const cachedAssignments = (mode: DatasetMode): { at: string; items: Assignment[] } | null => {
+  try { return JSON.parse(localStorage.getItem(`${ASSIGNMENTS_CACHE}:${mode}`) ?? 'null') } catch { return null }
+}
 
 const SUPPLY_LABEL: Record<SupplyItem, string> = {
   life_jackets: 'Life jackets', drinking_water_litres: 'Drinking water (L)', food_packets: 'Food packets',
@@ -36,8 +47,18 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
   const [mode, setMode] = useState<DatasetMode>('live_demo')
   const [items, setItems] = useState<Assignment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [staleSince, setStaleSince] = useState<string | null>(null)
+  const box = useOutbox(companion)
   const load = useCallback(async () => {
-    try { setItems(await companion.assignments(mode)); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load assignments') }
+    try {
+      const fresh = await companion.assignments(mode)
+      setItems(fresh); setError(null); setStaleSince(null)
+      if (companion.kind === 'live') cacheAssignments(mode, fresh)
+    } catch (e) {
+      const cached = companion.kind === 'live' ? cachedAssignments(mode) : null
+      if (cached) { setItems((now) => now ?? cached.items); setStaleSince((s) => s ?? cached.at); setError(null) }
+      else setError(e instanceof Error ? e.message : 'Could not load assignments')
+    }
   }, [mode, companion])
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0)
@@ -47,6 +68,8 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="cmp-stack">
+      <OutboxPanel box={box} kind="field_update" />
+      {staleSince && <p className="cmp-note">No connection: showing assignments as of {new Date(staleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. They may have changed.</p>}
       <div className="cmp-toolbar">
         <h2><ClipboardList size={18} aria-hidden="true" /> {isAdmin ? 'Active dispatches' : 'Your assigned incidents'}</h2>
         {isAdmin && (
@@ -151,21 +174,33 @@ function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMo
   const [note, setNote] = useState('')
   const [rescued, setRescued] = useState('')
   const closed = !a.order || ['resolved', 'cancelled'].includes(a.order.status)
+  const box = useOutbox(companion)
 
   const send = async (status: FieldStatus) => {
     if (!a.order) return
     if (status === 'blocked' && note.trim().length < 3) { setMessage({ kind: 'error', text: 'Say what is blocking the team (at least a few words).' }); return }
     if (status === 'rescued' && rescued === '') { setMessage({ kind: 'error', text: 'Enter how many people were rescued (0 if none).' }); return }
+    const update = {
+      incidentId: a.reportId, expectedOrderId: a.order.id, status, datasetMode: mode,
+      ...(note.trim() ? { note: note.trim() } : {}),
+      ...(status === 'rescued' ? { rescuedCount: Number(rescued) } : {}),
+    }
+    // No signal: saved on the phone and sent in order later, with the key of this attempt.
+    const keep = () => {
+      if (!box.available || !companion.prepare) return false
+      box.queue(companion.prepare('field_update', update), `${FIELD_LABEL[status]} · ${a.summary.slice(0, 60)}`)
+      setMessage({ kind: 'error', text: `No connection: "${FIELD_LABEL[status]}" is saved on this phone and NOT SENT YET. It goes automatically when there is signal.` })
+      setNote(''); setRescued('')
+      return true
+    }
+    if (isOffline() && keep()) return
     setBusy(true); setMessage(null)
     try {
-      const r = await companion.fieldUpdate({
-        incidentId: a.reportId, expectedOrderId: a.order.id, status, datasetMode: mode,
-        ...(note.trim() ? { note: note.trim() } : {}),
-        ...(status === 'rescued' ? { rescuedCount: Number(rescued) } : {}),
-      })
+      const r = await companion.fieldUpdate(update)
       setMessage({ kind: 'ok', text: `${FIELD_LABEL[status]} recorded${r.replayed ? ' (already received; not applied twice)' : ''}. Dispatch is now ${STAGE_LABEL[r.order.status] ?? r.order.status}; unit ${r.unitStatus}.` })
       setNote(''); setRescued('')
     } catch (e) {
+      if (e instanceof CompanionError && e.code === 'network_error' && keep()) return
       setMessage({ kind: 'error', text: explain(e) })
     } finally {
       setBusy(false)

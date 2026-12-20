@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import type { RaceResponse, RaceTransport } from './raceCheck'
 import { CompanionError } from './errors'
 import type { CompanionSource } from './source'
+import { classify, type PreparedWrite, type SendOutcome } from './outbox'
 
 // Typed client for /api/companion. Every write sends an Idempotency-Key header; an
 // identical request keeps its key until it succeeds, so retries replay.
@@ -147,7 +148,7 @@ export const raceTransport: RaceTransport = (path, init) => send(path, init)
 const refusal = (res: RaceResponse) =>
   new CompanionError(String(res.body.error ?? `Request failed with HTTP ${res.status}`), res.status, (res.body.code as string) ?? null, res.body.details)
 
-type FieldUpdateInput = { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }
+export type FieldUpdateInput = { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }
 
 /**
  * The companion API as one session. `keyFor` supplies Idempotency-Keys: an identical
@@ -158,6 +159,20 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
     const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': keyFor(signature) }, body: JSON.stringify(body) }, getToken)
     if (res.status >= 400) throw refusal(res)
     return { ...(res.body as T), replayed: res.headers['idempotent-replayed'] === 'true' }
+  }
+  /** The request a write would make, with the key its first attempt uses, for the offline outbox. */
+  const prepare = (kind: PreparedWrite['kind'], payload: ReportDraft | FieldUpdateInput): PreparedWrite =>
+    kind === 'report'
+      ? { kind, body: { action: 'report', report: payload }, key: keyFor(JSON.stringify(['report', payload])) }
+      : { kind, body: { action: 'field_update', ...payload }, key: keyFor(JSON.stringify(['field', payload])) }
+  /** Sends a prepared write with its own key; never throws. */
+  const sendPrepared = async (p: PreparedWrite): Promise<SendOutcome> => {
+    try {
+      const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': p.key }, body: JSON.stringify(p.body) }, getToken)
+      return classify(res.status, res.body)
+    } catch (error) {
+      return { ok: false, retry: true, message: error instanceof Error ? error.message : 'No connection.' }
+    }
   }
   const view = async <T,>(name: string, params: Record<string, string | number | null | undefined> = {}): Promise<T> => {
     const q = new URLSearchParams({ view: name })
@@ -186,6 +201,8 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
       mutate<{ reportId: string; status: string; requestHash: string; identity?: 'unverified' | 'account' }>({ action: 'report', report }, JSON.stringify(['report', report])),
     claim: (reportId: string, datasetMode: DatasetMode) =>
       mutate<{ reportId: string; orderId: string; alreadyYours: boolean }>({ action: 'claim', reportId, datasetMode }, JSON.stringify(['claim', reportId, datasetMode])),
+    prepare,
+    sendPrepared,
     fieldUpdate: (u: FieldUpdateInput) =>
       mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
         { action: 'field_update', ...u }, JSON.stringify(['field', u])),
@@ -213,6 +230,8 @@ export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionS
     submitReport: client.submitReport,
     claim: client.claim,
     fieldUpdate: client.fieldUpdate,
+    prepare: client.prepare,
+    sendPrepared: client.sendPrepared,
   }
 }
 

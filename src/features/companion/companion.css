@@ -45,6 +45,9 @@
 .cmp-note { margin: 0; padding: 10px 12px; border-left: 3px solid var(--c-critical); background: rgba(255, 107, 107, .08); border-radius: 6px; }
 .cmp-ok { color: var(--c-ok); margin: 0; }
 .cmp-error { color: var(--c-bad); margin: 0; }
+.cmp-outbox ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.cmp-outbox .cmp-error { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cmp-queued { border-color: var(--c-critical); }
 .cmp-warn { color: var(--c-warn); margin: 0; }
 
 /* Health */

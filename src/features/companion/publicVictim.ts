@@ -80,4 +80,6 @@ export const publicVictimSource: CompanionSource = {
     return (await currentToken()) ? viewer.markNotificationsRead(ids) : { marked: 0 }
   },
   submitReport: sender.submitReport,
+  prepare: sender.prepare,
+  sendPrepared: sender.sendPrepared,
 }
