@@ -7,11 +7,13 @@
 //   ABHEDYA_NIRIKSHA_FEED_MINUTES environmental feeds interval (Open-Meteo, GloFAS, Sentinel
 //                                 catalogues); 0 disables (default 15)
 //   ABHEDYA_SANDESH_LLM=claude    let Claude rephrase SANDESH messages (validated; template fallback)
+//   ABHEDYA_TRACE_FILE            append one JSON line per task (event, proposals, outcome, latency)
+import { appendFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { createClaudeComposer, templateComposer } from './composer.ts'
 import { createSupabaseAgentDb } from './db.ts'
 import { runEnvironmentFeeds } from './feeds/environment.ts'
-import { runCycle } from './runtime.ts'
+import { runCycle, type TaskTrace } from './runtime.ts'
 
 const url = process.env.SUPABASE_URL
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -26,6 +28,8 @@ const pollMs = Math.max(500, Number(process.env.ABHEDYA_POLL_MS ?? 2000))
 const feedMinutes = Number(process.env.ABHEDYA_NIRIKSHA_FEED_MINUTES ?? 15)
 const composer = process.env.ABHEDYA_SANDESH_LLM === 'claude' ? createClaudeComposer() : templateComposer
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`)
+const traceFile = process.env.ABHEDYA_TRACE_FILE
+const trace = traceFile ? (record: TaskTrace) => appendFileSync(traceFile, `${JSON.stringify(record)}\n`) : undefined
 
 let stopping = false
 process.on('SIGINT', () => (stopping = true))
@@ -46,7 +50,7 @@ while (!stopping) {
     }
   }
   try {
-    const cycle = await runCycle({ db, composer, worker, log })
+    const cycle = await runCycle({ db, composer, worker, log, trace })
     if (cycle.claimed > 0) log(`cycle: ${cycle.claimed} claimed, ${cycle.succeeded} done, ${cycle.failed} failed`)
   } catch (error) {
     log(`cycle error: ${error instanceof Error ? error.message : String(error)}`)
