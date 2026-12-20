@@ -1,3 +1,4 @@
+import { embeddingsClientFromEnv, semanticEvidence } from '../semantic/embeddings.ts'
 import type { RiskLevel } from '../../packages/contracts/index.ts'
 import type { Agent } from './types.ts'
 
@@ -101,12 +102,24 @@ async function consolidate(task: Parameters<Agent['handle']>[0], db: Parameters<
             ? ` Conflicting details: ${match.candidates.flatMap((c) => c.conflicts ?? []).map((x) => x.statement).join('; ')}.`
             : '')
         : 'No matching open incident; opening a new incident.'
+  // Optional local similarity model: advisory evidence only, never part of the decision.
+  const candidateIds = [...new Set(match.candidates.map((c) => c.matchedReportId).filter(Boolean))]
+  let semantic: Awaited<ReturnType<typeof semanticEvidence>> = { available: false, reason: 'no candidate reports to compare' }
+  if (candidateIds.length) {
+    const texts = (await db.rpc<Array<{ id: string; text: string }>>('agent_report_texts', { p_ids: [reportId, ...candidateIds] })) ?? []
+    const own = texts.find((x) => x.id === reportId)?.text ?? ''
+    semantic = await semanticEvidence(embeddingsClientFromEnv(), own, texts.filter((x) => x.id !== reportId).map((x) => ({ reportId: x.id, text: x.text })))
+  }
+  const semanticNote = !candidateIds.length ? ''
+    : semantic.available
+      ? ` Semantic similarity (advisory, local model ${semantic.model}): ${(semantic.similarities ?? []).map((x) => `${x.reportId} ${x.cosine}`).join(', ')}.`
+      : ` Semantic model not used (${semantic.reason}); rules only.`
   return [
     {
       actionType: 'niriksha.consolidate_report' as const,
       targetId: reportId,
-      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates },
-      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}`,
+      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates, semantic },
+      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}${semanticNote}`,
       // One plan per attempt: a stale plan fails and the retry decides again.
       idempotencyKey: `niriksha.consolidate:${reportId}:${task.event.id}:${task.attempt}`,
     },

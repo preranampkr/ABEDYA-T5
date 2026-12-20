@@ -558,6 +558,8 @@ export interface ReportComparison {
   hard: number
   soft: number
   incidentConflicts: PictureConflict[]
+  /** NIRIKSHA's reading of the pair: corroborating, contradicting, unrelated or insufficient_evidence. */
+  relationship?: { relationship: 'corroborating' | 'contradicting' | 'unrelated' | 'insufficient_evidence'; why: string; sharedTerms: number | null }
 }
 
 const HISTORY_TONE = (item: HistoryItem): TimelineEntry['tone'] => {

@@ -1,0 +1,357 @@
+{
+  "description": "Labelled report pairs for NIRIKSHA matching. Each pair is two citizen reports; B arrives after A. label: same (one emergency, different wording), unrelated (different emergencies close by), contradicting (same place, conflicting life-safety facts), insufficient (too little to decide). Places are in different areas so pairs never interact. Written for ABHEDYA, not from any real event.",
+  "pairs": [
+    {
+      "id": "same-1",
+      "label": "same",
+      "a": {
+        "summary": "Water entering house near Kota temple tank",
+        "details": "Elderly couple stuck on the first floor.",
+        "trapped": 2
+      },
+      "b": {
+        "summary": "Flooding beside the Kota devasthana pond",
+        "details": "Two old people upstairs, cannot come down.",
+        "trapped": 2,
+        "km": 0.2,
+        "minutes": 30
+      }
+    },
+    {
+      "id": "same-2",
+      "label": "same",
+      "a": {
+        "summary": "Family trapped at Saligrama bus stand",
+        "details": "Four people including a baby on the shelter roof.",
+        "trapped": 4
+      },
+      "b": {
+        "summary": "People stuck at Saligrama bus stop",
+        "details": "Mother with infant and two others on top of the bus shelter.",
+        "trapped": 4,
+        "km": 0.1,
+        "minutes": 20
+      }
+    },
+    {
+      "id": "same-3",
+      "label": "same",
+      "a": {
+        "summary": "School compound flooded in Hangarakatta",
+        "details": "Children sheltering in the school building, water rising.",
+        "trapped": 15
+      },
+      "b": {
+        "summary": "Hangarakatta shaale surrounded by water",
+        "details": "Kids inside the shaale, teachers asking for boats.",
+        "trapped": 15,
+        "km": 0.3,
+        "minutes": 45
+      }
+    },
+    {
+      "id": "same-4",
+      "label": "same",
+      "a": {
+        "summary": "Bridge over the canal submerged at Kodi",
+        "details": "Grandmother alone in the house next to the bridge.",
+        "trapped": 1
+      },
+      "b": {
+        "summary": "Kodi sethuve under water",
+        "details": "Old woman living by the sethuve needs help, she is alone.",
+        "trapped": 1,
+        "km": 0.15,
+        "minutes": 60
+      }
+    },
+    {
+      "id": "same-5",
+      "label": "same",
+      "a": {
+        "summary": "Market street in Brahmavar under water",
+        "details": "Shopkeepers stranded on rooftops near the vegetable market.",
+        "trapped": 6
+      },
+      "b": {
+        "summary": "Brahmavar santhe flooded",
+        "details": "Traders stuck on shop roofs at the vegetable santhe.",
+        "trapped": 6,
+        "km": 0.2,
+        "minutes": 25
+      }
+    },
+    {
+      "id": "same-6",
+      "label": "same",
+      "a": {
+        "summary": "Hospital ground floor flooded in Kundapura",
+        "details": "Patients moved upstairs, wheelchair users need evacuation.",
+        "trapped": 10
+      },
+      "b": {
+        "summary": "Kundapura hospital waterlogged",
+        "details": "Disabled and bedridden patients on the upper floor need to be moved.",
+        "trapped": 10,
+        "km": 0.1,
+        "minutes": 40
+      }
+    },
+    {
+      "id": "same-7",
+      "label": "same",
+      "a": {
+        "summary": "Church hall at Barkur cut off",
+        "details": "Thirty people sheltering in the church hall, road blocked.",
+        "trapped": 30
+      },
+      "b": {
+        "summary": "Barkur church surrounded by flood water",
+        "details": "Around thirty people in the hall, the road to the church is blocked.",
+        "trapped": 30,
+        "km": 0.1,
+        "minutes": 50
+      }
+    },
+    {
+      "id": "same-8",
+      "label": "same",
+      "a": {
+        "summary": "Pregnant woman stuck at home in Mabukala",
+        "details": "House near the masjid, water at the door.",
+        "trapped": 1
+      },
+      "b": {
+        "summary": "Expecting mother needs evacuation, Mabukala",
+        "details": "Lives close to the mosque, house surrounded.",
+        "trapped": 1,
+        "km": 0.2,
+        "minutes": 35
+      }
+    },
+    {
+      "id": "same-9",
+      "label": "same",
+      "a": {
+        "summary": "Fishermen colony flooded at Malpe harbour",
+        "details": "Families on terraces near the harbour jetty.",
+        "trapped": 12
+      },
+      "b": {
+        "summary": "Malpe harbour colony under water",
+        "details": "People on house terraces next to the jetty.",
+        "trapped": 12,
+        "km": 0.25,
+        "minutes": 30
+      }
+    },
+    {
+      "id": "same-10",
+      "label": "same",
+      "a": {
+        "summary": "Bus stranded on the highway near Uppinakudru",
+        "details": "Passengers inside the bus, water around the wheels.",
+        "trapped": 25
+      },
+      "b": {
+        "summary": "Uppinakudru highway, bus stuck in water",
+        "details": "Passengers still in the bus waiting for rescue.",
+        "trapped": 25,
+        "km": 0.3,
+        "minutes": 15
+      }
+    },
+    {
+      "id": "unrel-1",
+      "label": "unrelated",
+      "a": {
+        "summary": "Water in the Kemmannu hospital basement",
+        "details": "Generator room flooding.",
+        "trapped": 0
+      },
+      "b": {
+        "summary": "Family stuck at Kemmannu bus stand",
+        "details": "Three people on the shelter.",
+        "trapped": 3,
+        "km": 0.6,
+        "minutes": 60
+      }
+    },
+    {
+      "id": "unrel-2",
+      "label": "unrelated",
+      "a": {
+        "summary": "School flooded in Parkala",
+        "details": "Children evacuated already, building empty.",
+        "trapped": 0
+      },
+      "b": {
+        "summary": "Old man trapped in house near Parkala temple",
+        "details": "He cannot walk, water at the bed.",
+        "trapped": 1,
+        "km": 0.7,
+        "minutes": 90
+      }
+    },
+    {
+      "id": "unrel-3",
+      "label": "unrelated",
+      "a": {
+        "summary": "Market area waterlogged in Karkala",
+        "details": "Shops closed, nobody inside.",
+        "trapped": 0
+      },
+      "b": {
+        "summary": "Bridge washed away at Karkala river crossing",
+        "details": "Car stuck with two people on the far side.",
+        "trapped": 2,
+        "km": 0.8,
+        "minutes": 120
+      }
+    },
+    {
+      "id": "unrel-4",
+      "label": "unrelated",
+      "a": {
+        "summary": "Church compound flooded at Shirva",
+        "details": "Hall empty, priest safe.",
+        "trapped": 0
+      },
+      "b": {
+        "summary": "Fishermen stuck at Shirva jetty",
+        "details": "Five men on a boat that lost its engine.",
+        "trapped": 5,
+        "km": 0.5,
+        "minutes": 45
+      }
+    },
+    {
+      "id": "unrel-5",
+      "label": "unrelated",
+      "a": {
+        "summary": "Pregnant woman needs hospital, Hiriyadka",
+        "details": "Road to the clinic flooded.",
+        "trapped": 1
+      },
+      "b": {
+        "summary": "School bus stuck near Hiriyadka market",
+        "details": "Children inside the bus.",
+        "trapped": 20,
+        "km": 0.9,
+        "minutes": 30
+      }
+    },
+    {
+      "id": "unrel-6",
+      "label": "unrelated",
+      "a": {
+        "summary": "Temple tank overflowing at Kollur",
+        "details": "Water entering the temple kitchen.",
+        "trapped": 0
+      },
+      "b": {
+        "summary": "Elderly couple trapped at Kollur bus stand",
+        "details": "They are on the bench, water at knee level.",
+        "trapped": 2,
+        "km": 0.4,
+        "minutes": 70
+      }
+    },
+    {
+      "id": "contra-1",
+      "label": "contradicting",
+      "a": {
+        "summary": "Family trapped near Gangolli jetty",
+        "details": "Four people on the roof.",
+        "trapped": 4
+      },
+      "b": {
+        "summary": "Family near Gangolli jetty",
+        "details": "Nobody is trapped, all evacuated to the school.",
+        "trapped": 0,
+        "km": 0.05,
+        "minutes": 40
+      }
+    },
+    {
+      "id": "contra-2",
+      "label": "contradicting",
+      "a": {
+        "summary": "People stuck in houses at Thekkatte",
+        "details": "Six people trapped, water neck-deep.",
+        "trapped": 6
+      },
+      "b": {
+        "summary": "Houses at Thekkatte flooded",
+        "details": "Everyone is safe, water only knee-deep.",
+        "trapped": 0,
+        "km": 0.1,
+        "minutes": 50
+      }
+    },
+    {
+      "id": "contra-3",
+      "label": "contradicting",
+      "a": {
+        "summary": "Workers trapped at Hebri quarry",
+        "details": "Three workers on the crane cabin.",
+        "trapped": 3
+      },
+      "b": {
+        "summary": "Hebri quarry flooded",
+        "details": "No one inside, all workers left in the morning.",
+        "trapped": 0,
+        "km": 0.1,
+        "minutes": 30
+      }
+    },
+    {
+      "id": "contra-4",
+      "label": "contradicting",
+      "a": {
+        "summary": "Students trapped in Moodbidri hostel",
+        "details": "Twenty students on the second floor.",
+        "trapped": 20
+      },
+      "b": {
+        "summary": "Moodbidri hostel flooded",
+        "details": "Hostel already evacuated, nobody trapped.",
+        "trapped": 0,
+        "km": 0.05,
+        "minutes": 25
+      }
+    },
+    {
+      "id": "insuff-1",
+      "label": "insufficient",
+      "a": {
+        "summary": "Water entering houses",
+        "details": "Please help.",
+        "trapped": null
+      },
+      "b": {
+        "summary": "Flooding in our area",
+        "details": "Need help.",
+        "trapped": null,
+        "km": 0.8,
+        "minutes": 200
+      }
+    },
+    {
+      "id": "insuff-2",
+      "label": "insufficient",
+      "a": {
+        "summary": "Help needed, water rising",
+        "details": "Water at the door.",
+        "trapped": null
+      },
+      "b": {
+        "summary": "Water rising near the road",
+        "details": "Water at the door.",
+        "trapped": null,
+        "km": 0.9,
+        "minutes": 180
+      }
+    }
+  ]
+}

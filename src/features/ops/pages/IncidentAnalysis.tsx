@@ -168,8 +168,10 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
   const c = state.data
   if (!c) return <Empty>Nothing to compare.</Empty>
   const contradictions = [...c.conflicts, ...c.incidentConflicts.filter((x) => !c.conflicts.some((y) => y.statement === x.statement))]
+  const RELATION = { corroborating: 'Corroborating', contradicting: 'Contradicting', unrelated: 'Probably unrelated', insufficient_evidence: 'Not enough evidence' } as const
   return (
     <div className="ops-compare-result">
+      {c.relationship && <p><span className={`ops-tag ${c.relationship.relationship === 'contradicting' ? 'ops-tag-bad' : c.relationship.relationship === 'corroborating' ? 'ops-tag-ok' : ''}`}>{RELATION[c.relationship.relationship]}</span> {c.relationship.why}</p>}
       {contradictions.length === 0 ? <p className="ops-muted"><CheckCircle2 size={14} aria-hidden="true" /> No conflicting details.</p> : (
         <ul className="ops-list ops-list-compact">
           {contradictions.map((x) => <li key={x.statement}><span className={`ops-tag ${x.severity === 'hard' ? 'ops-tag-bad' : ''}`}>{x.severity === 'hard' ? 'Contradiction' : 'Disagreement'}</span> {x.statement}</li>)}
