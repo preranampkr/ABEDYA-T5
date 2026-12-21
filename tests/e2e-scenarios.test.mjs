@@ -272,7 +272,7 @@ test('6. severity change after responder evidence: TATPAR reassesses, a person a
   await approve(re, { reason: 'Team blocked; raise priority' })
   const [after] = await t.query('select score, algorithm_version from public.medha_incident_analysis where report_id = $1', [report])
   assert.ok(after.score > before.score)
-  assert.equal(after.algorithm_version, 'medha-rules-v3')
+  assert.equal(after.algorithm_version, 'medha-rules-v4')
   assert.ok(await find(report, 'raksha.review_response'), 'RAKSHA asks a person to review the blocked team')
   assert.equal((await t.query('select status from public.sena_dispatch_orders where id = $1', [order.id]))[0].status, 'dispatched', 'no order changed by an agent')
   privateInbox(await inbox(citizen), report, [note])

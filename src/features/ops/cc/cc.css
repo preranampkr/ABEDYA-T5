@@ -72,6 +72,7 @@
 .cx-figs dt { font: 500 10.5px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 .cx-figs dd { margin: 6px 0 0; font: 600 24px/1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--text); }
 .cx-figs dd small { font: 500 13px var(--f-mono); color: var(--text-3); margin-left: 2px; }
+.cx-figs .is-wait dd small { margin-left: 8px; }
 .cx-figs dd a { color: inherit; text-decoration: none; box-shadow: inset 0 -2px 0 currentColor; }
 .cx-figs .is-bad dd { color: #f0675c; }
 .cx-figs .is-high dd, .cx-figs .is-wait dd { color: var(--orange); }

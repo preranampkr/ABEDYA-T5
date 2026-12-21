@@ -115,7 +115,7 @@ export const raksha: Agent = {
       const considered = explainUnits((await db.rpc<UnitOption[]>('agent_unit_options', { p_report_id: reportId })) ?? [], required)
       const steps = nextSteps(considered, required)
       const counts = considered.reduce<Record<string, number>>((m, u) => {
-        const key = u.reasons.some((r) => r.startsWith('deployed')) ? 'deployed elsewhere' : u.status === 'rest' ? 'resting' : u.matched === 0 && required.length ? 'without the capability' : 'other'
+        const key = u.reasons.some((r) => r.startsWith('deployed')) ? 'deployed elsewhere' : u.reasons.some((r) => r.startsWith('proposed for')) ? 'already proposed elsewhere' : u.status === 'rest' ? 'resting' : u.matched === 0 && required.length ? 'without the capability' : 'other'
         return { ...m, [key]: (m[key] ?? 0) + 1 }
       }, {})
       return [{
@@ -129,6 +129,7 @@ export const raksha: Agent = {
       }]
     }
     const missing = required.filter((c) => !best.capabilities.includes(c))
+    const replanAfter = typeof task.event.payload.replanAfter === 'string' ? task.event.payload.replanAfter : null
     // Environmental context for the person approving: unit choice and approval rules are unchanged.
     const env = describeEnvironment(await loadEnvironment(db, incident.report))
 
@@ -154,9 +155,12 @@ export const raksha: Agent = {
           (missing.length ? ` (missing ${missing.join(', ')})` : '') +
           (best.distanceKm != null ? `, ${best.distanceKm} km away in a straight line` : ', distance unknown') +
           `; ${ranked.length} suitable unit(s) available.` +
+          (best.contestedBy ? ` Also proposed for ${best.contestedBy}, which is less urgent; only one can have it.` : '') +
+          (replanAfter ? ' New proposal: the team approved earlier was assigned elsewhere before it could be sent.' : '') +
           (env.lines.length ? ` Environment (context for the approver; the unit choice does not use it): ${env.lines.join(' ')}` : ''),
-        // A new key per chosen unit lets a retry pick another unit if this one was taken.
-        idempotencyKey: `raksha.dispatch:${reportId}:${best.id}`,
+        // A new key per chosen unit lets a retry pick another unit if this one was taken; a re-plan
+        // after a refused approval has its own key, so it can offer the same unit once it is free.
+        idempotencyKey: `raksha.dispatch:${reportId}:${best.id}${replanAfter ? `:replan:${replanAfter}` : ''}`,
       },
     ]
   },

@@ -1097,6 +1097,11 @@ export type StageState = 'done' | 'waiting' | 'attention' | 'not_yet'
 export interface WorkflowStage { key: string; agent: string | null; label: string; state: StageState; detail: string }
 
 /** True when a pending match review for this incident records contradicting details. */
+/** Reports waiting for a person to say whether they duplicate an open incident (one per report). */
+export function reportsToMatch(incidents: IncidentView[], scope: Scope): string[] {
+  return [...new Set(incidents.filter((i) => i.open && inScope(i.simulated, scope)).flatMap((i) => i.candidates).filter((c) => c.decision === 'pending').map((c) => c.report_id))]
+}
+
 export function hasContradictingReview(candidates: CandidateRow[]): boolean {
   return candidates.some((c) => c.decision === 'pending' && Array.isArray(c.reasons)
     && (c.reasons as unknown[]).some((r) => typeof r === 'string' && r.startsWith('conflicting details')))

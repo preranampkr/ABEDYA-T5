@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { TriangleAlert } from 'lucide-react'
 import { useOps } from '../OpsContext'
-import { AGENT_ORDER, summariseAgents } from '../model'
+import { AGENT_ORDER, reportsToMatch, scopeOf, summariseAgents } from '../model'
 
 function useOnline() {
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine))
@@ -39,14 +39,17 @@ const MODE_WORD: Record<string, string> = {
 
 /**
  * The operational header: area, dataset, automation as the server reports it, the worker's last
- * heartbeat, connectivity, and the server-computed figures. Nothing here is estimated by the browser.
+ * heartbeat, connectivity, and the server-computed figures. Decisions adds the possible duplicate
+ * reports waiting for a match review, which the server figure (agent proposals) leaves out.
  */
 export default function OperationalHeader() {
-  const { snapshot, errors, mode, now } = useOps()
+  const { snapshot, incidents, errors, mode, now } = useOps()
   const online = useOnline()
   const s = snapshot.situation
   const health = snapshot.health
   const v = (n: number | undefined) => (n === undefined ? '–' : String(n).padStart(2, '0'))
+  const matches = reportsToMatch(incidents, scopeOf(mode)).length
+  const decisions = s ? s.pendingDecisions + matches : undefined
   const beats = (health?.agents ?? []).filter((a) => a.ageSeconds !== null).sort((a, b) => (a.ageSeconds ?? 0) - (b.ageSeconds ?? 0))
   const freshest = beats[0] ?? null
   const agents = summariseAgents(snapshot, now)
@@ -89,9 +92,12 @@ export default function OperationalHeader() {
           <div><dt>Open</dt><dd>{v(s?.incidents.open)}</dd></div>
           <div><dt>Units ready</dt><dd>{v(s?.units.available)}<small>/{v(s?.units.total)}</small></dd></div>
           <div><dt>Deployed</dt><dd>{v(s?.units.deployed)}</dd></div>
-          <div className={s?.pendingDecisions ? 'is-wait' : ''}>
+          <div className={decisions ? 'is-wait' : ''} title={matches ? `${s?.pendingDecisions ?? 0} agent proposals and ${matches} possible duplicate reports wait for a person` : undefined}>
             <dt>Decisions</dt>
-            <dd>{s?.pendingDecisions ? <Link to="/ops/orchestrator">{v(s.pendingDecisions)}</Link> : v(s?.pendingDecisions)}</dd>
+            <dd>
+              {decisions ? <Link to={s?.pendingDecisions ? '/ops/orchestrator' : '/ops/niriksha'}>{v(decisions)}</Link> : v(decisions)}
+              {matches > 0 && <small><Link to="/ops/niriksha">{matches} match{matches === 1 ? '' : 'es'}</Link></small>}
+            </dd>
           </div>
         </dl>
       )}

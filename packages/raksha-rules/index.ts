@@ -9,6 +9,8 @@ export interface CandidateUnit {
   capabilities: string[]
   personnelCount: number
   distanceKm: number | null
+  /** A less urgent incident this unit is also proposed for (not decided yet). */
+  contestedBy?: string | null
 }
 
 const CATEGORY_CAPABILITIES: Record<string, string[]> = {
@@ -46,13 +48,14 @@ export function rankUnits(units: CandidateUnit[], required: string[]): Array<Can
     .sort(
       (a, b) =>
         b.matched - a.matched ||
+        Number(Boolean(a.contestedBy)) - Number(Boolean(b.contestedBy)) ||
         (a.distanceKm ?? Number.POSITIVE_INFINITY) - (b.distanceKm ?? Number.POSITIVE_INFINITY) ||
         b.personnelCount - a.personnelCount ||
         a.id.localeCompare(b.id),
     )
 }
 
-export interface UnitOption extends CandidateUnit { status: string; assignedIncidentId: string | null }
+export interface UnitOption extends CandidateUnit { status: string; assignedIncidentId: string | null; proposedFor?: string | null }
 export interface ConsideredUnit { id: string; name: string; status: string; distanceKm: number | null; matched: number; reasons: string[] }
 
 /** Why each unit in scope cannot serve the incident now (closest and most capable first). */
@@ -65,6 +68,7 @@ export function explainUnits(options: UnitOption[], required: string[]): Conside
       if (u.status === 'deployed' || u.assignedIncidentId) reasons.push(`deployed on ${u.assignedIncidentId ?? 'another incident'}`)
       else if (u.status === 'rest') reasons.push('resting or under maintenance')
       else if (u.status !== 'available') reasons.push(`status ${u.status}`)
+      else if (u.proposedFor) reasons.push(`proposed for ${u.proposedFor}, waiting for a decision`)
       if (required.length && matched === 0) reasons.push(`has none of the required capabilities (${required.join(', ')})`)
       else if (missing.length) reasons.push(`missing ${missing.join(', ')}`)
       return { id: u.id, name: u.name, status: u.status, distanceKm: u.distanceKm, matched, reasons }
@@ -78,6 +82,9 @@ export function nextSteps(considered: ConsideredUnit[], required: string[]): str
   const steps: string[] = []
   for (const u of capable.filter((x) => x.reasons.some((r) => r.startsWith('deployed'))).slice(0, 2)) {
     steps.push(`Free ${u.name}: resolve or cancel its dispatch (${u.reasons.find((r) => r.startsWith('deployed'))})`)
+  }
+  for (const u of capable.filter((x) => x.reasons.some((r) => r.startsWith('proposed for'))).slice(0, 2)) {
+    steps.push(`Decide ${u.name}'s waiting proposal first (${u.reasons.find((r) => r.startsWith('proposed for'))})`)
   }
   for (const u of capable.filter((x) => x.status === 'rest').slice(0, 2)) steps.push(`Bring ${u.name} back from rest if it can be made ready`)
   steps.push(`Request a unit with ${required.join(', ') || 'general response'} capability from outside the current pool`)

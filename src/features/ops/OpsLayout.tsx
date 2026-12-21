@@ -12,7 +12,7 @@ import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Mi
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { OpsProvider, useOps } from './OpsContext'
-import { ageLabel, freshness, isPendingDecision, type DatasetMode } from './model'
+import { ageLabel, freshness, inScope, isPendingDecision, reportsToMatch, scopeOf, type DatasetMode } from './model'
 import './ops.css'
 
 const NAV = [
@@ -86,7 +86,7 @@ function ScopeSwitch() {
 }
 
 function Shell() {
-  const { role, snapshot, mode, fatalError, refresh } = useOps()
+  const { incidents, role, snapshot, mode, fatalError, refresh } = useOps()
   const { signOut, profile } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -99,7 +99,8 @@ function Shell() {
     setRailPref(next)
     try { localStorage.setItem('abhedya.ops.rail', next) } catch { /* private mode: not remembered */ }
   }
-  const decisions = (snapshot.actions ?? []).filter(isPendingDecision).length
+  const decisions = (snapshot.actions ?? []).filter((a) => isPendingDecision(a) && inScope(!!a.simulation_run_id, scopeOf(mode))).length
+  const matches = reportsToMatch(incidents, scopeOf(mode)).length
   const query = mode === 'live_demo' ? '' : `?mode=${mode}`
   // Kiosk: ?kiosk=1 hides navigation for a wall display and asks for browser fullscreen.
   const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
@@ -134,6 +135,7 @@ function Shell() {
               <NavLink key={item.to} data-agent={item.label} to={`${item.to}${query}`} end={item.end} title={rail ? item.label : undefined} className={({ isActive }) => `ops-nav ${isActive ? 'is-active' : ''}`} onClick={() => setOpen(false)}>
                 <Icon size={16} aria-hidden="true" />
                 <span><strong>{item.label}</strong>{item.sub && <small>{item.sub}</small>}</span>
+                {item.to === '/ops/niriksha' && matches > 0 && <em className="ops-nav-badge" aria-label={`${matches} possible duplicates to review`}>{matches}</em>}
                 {item.to === '/ops/orchestrator' && decisions > 0 && <em className="ops-nav-badge" aria-label={`${decisions} pending decisions`}>{decisions}</em>}
               </NavLink>
             )

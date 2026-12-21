@@ -8,7 +8,7 @@ import { clock, minutesLabel, PRIORITY_WORD } from './format'
 type Filter = 'all' | 'decision' | 'critical' | 'uncovered'
 const FILTERS: Array<[Filter, string, (r: RegisterRow) => boolean]> = [
   ['all', 'All', () => true],
-  ['decision', 'Awaiting person', (r) => r.coverage.kind === 'decision'],
+  ['decision', 'Awaiting person', (r) => r.coverage.kind === 'decision' || r.pendingMatches > 0],
   ['critical', 'Critical', (r) => r.priority === 'critical'],
   ['uncovered', 'No team', (r) => r.coverage.kind === 'uncovered' || r.coverage.kind === 'blocked'],
 ]
