@@ -826,3 +826,10 @@ a.ops-kpi:hover { background: var(--glass); }
   .ops-app.is-rail .ops-sidebar-role { display: block; }
   .ops-app.is-rail .ops-nav { justify-content: flex-start; padding: 9px 10px; }
 }
+
+/* Redesign consistency for every ops page: figures in the mono face (Syne's zero reads as a letter O),
+   square tags and status marks to match the Command Centre. */
+.ops-app :is(.ops-kpi-value, .ops-chamber-facts dd, .ops-hero-figures dd, .cc-figures dd, .cc-facts dd) { font-family: var(--f-mono); font-weight: 500; letter-spacing: -.01em; }
+.ops-app .ops-kpi-value { font-size: 28px; }
+.ops-app :is(.ops-tag, .ops-guards li, .ops-nav-badge) { border-radius: 2px; }
+.ops-app :is(.ops-kpi-label, .ops-pri, .ops-chamber-state i)::before, .ops-app .ops-chamber-state i { border-radius: 0; }

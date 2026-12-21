@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildIncidents, EMPTY_SNAPSHOT } from '../src/features/ops/model.ts'
-import { agentLedger, formatCoord, lifecycle, niceScale, registerRow, resourceBoard, triageOrder } from '../src/features/ops/cc/model.ts'
+import { agentLedger, formatCoord, lifecycle, niceScale, registerRow, resourceBoard, triageOrder, ungroupedRows } from '../src/features/ops/cc/model.ts'
 
 const T0 = '2026-12-19T10:00:00.000Z'
 const at = (m) => new Date(Date.parse(T0) + m * 60_000).toISOString()
@@ -129,4 +129,35 @@ test('the agent ledger counts states per agent; coordinates and scale bars are f
   assert.equal(formatCoord(-74.5, 'lng'), '74°30.000′W')
   assert.deepEqual(niceScale(3400), { metres: 2000, label: '2 km' })
   assert.deepEqual(niceScale(740), { metres: 500, label: '500 m' })
+})
+
+test('reports not yet in an incident follow the dataset mode and carry their waiting decisions', () => {
+  const loose = (id, dataset, createdAt) => ({ id, summary: id, category: 'flooding', urgency: 'high', status: 'submitted', verification: 'unverified',
+    locality: null, district: null, createdAt, dataset, unverifiedIdentity: true })
+  const reports = [loose('SNK-L', 'live', at(1)), loose('SNK-S', 'simulation', at(2)), loose('SNK-T', 'test_fixture', at(3))]
+  const actions = [
+    action('g1', 'niriksha.consolidate_report', 'awaiting_approval', { target_id: 'INC-X', args: { reportId: 'SNK-S' }, created_at: at(10) }),
+    action('g2', 'niriksha.consolidate_report', 'executed', { target_id: 'SNK-L', created_at: at(10) }),
+  ]
+  assert.deepEqual(ungroupedRows(reports, actions, 'live', NOW).map((r) => r.report.id), ['SNK-L'])
+  const replay = ungroupedRows(reports, actions, 'replay', NOW)
+  assert.deepEqual(replay.map((r) => r.report.id), ['SNK-S'])
+  assert.deepEqual(replay[0].decisions.map((a) => a.id), ['g1'], 'found through args.reportId, not only the target')
+  assert.equal(replay[0].minutes, 20, 'waiting since the proposal')
+  assert.equal(ungroupedRows(reports, actions, 'live', NOW)[0].decisions.length, 0, 'a decided action is not waiting')
+  assert.equal(ungroupedRows(reports, actions, 'qa', NOW).length, 3, 'QA shows every dataset')
+  assert.deepEqual(ungroupedRows(null, null, 'live', NOW), [])
+})
+
+test('prioritised takes the first assessment that took effect, not a later reassessment', () => {
+  const inc = buildIncidents(snap({
+    analyses: [{ report_id: 'SNK-1', algorithm_version: 'v1', suggested_priority: 'critical', score: 80, confidence: 0.9, factors: {}, assessed_at: at(25) }],
+    actions: [
+      action('a2', 'tatpar.assess_incident', 'executed', { created_at: at(25) }),
+      action('a1', 'tatpar.assess_incident', 'executed', { created_at: at(4) }),
+    ],
+  }))[0]
+  const stage = lifecycle(inc, [])[2]
+  assert.equal(stage.at, at(4))
+  assert.equal(stage.source.id, 'a1')
 })

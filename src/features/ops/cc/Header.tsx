@@ -82,8 +82,8 @@ export default function OperationalHeader() {
         <WallClock />
       </dl>
 
-      {errors.situation ? <p className="cx-figs-error">Figures unavailable: {errors.situation}</p> : (
-        <dl className="cx-figs" title={s ? `Computed by the server at ${new Date(s.computedAt).toLocaleTimeString('en-GB')}` : undefined}>
+      {errors.situation && !s ? <p className="cx-figs-error">Figures unavailable: {errors.situation}</p> : (
+        <dl className={`cx-figs${errors.situation ? ' is-stale' : ''}`} title={errors.situation ? 'Not refreshed: these are the last figures received' : s ? `Computed by the server at ${new Date(s.computedAt).toLocaleTimeString('en-GB')}` : undefined}>
           <div className="is-bad"><dt>Critical</dt><dd>{v(s?.incidents.critical)}</dd></div>
           <div className="is-high"><dt>High</dt><dd>{v(s?.incidents.high)}</dd></div>
           <div><dt>Open</dt><dd>{v(s?.incidents.open)}</dd></div>

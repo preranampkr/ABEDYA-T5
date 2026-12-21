@@ -24,7 +24,9 @@ export default function Resources({ rows, selectedIncidentId, selectedUnitId, on
   return (
     <section className="cx-panel cx-resources" aria-labelledby="cx-res-title">
       <SectionHead no="05" title="Resources" id="cx-res-title" aside={`${String(ready).padStart(2, '0')}/${String(rows.length).padStart(2, '0')} ready`} />
-      {errors.units && <p className="cx-state is-bad">Units could not be loaded: {errors.units}</p>}
+      {errors.units && (rows.length > 0
+        ? <p className="cx-state is-stale" role="status">Not refreshed · showing the last units received</p>
+        : <p className="cx-state is-bad">Units could not be loaded: {errors.units}</p>)}
       <ol className="cx-res-list">
         {rows.length === 0 && !errors.units && <li className="cx-state">No units in this dataset.</li>}
         {rows.map((r) => {

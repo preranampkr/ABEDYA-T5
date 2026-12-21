@@ -65,7 +65,9 @@ export default function Register({ rows, ungrouped, selectedId, selectedReportId
           </button>
         ))}
       </div>
-      {error && <p className="cx-state is-bad" role="alert">Incidents could not be loaded: {error}</p>}
+      {error && (rows.length > 0
+        ? <p className="cx-state is-stale" role="status">Not refreshed · showing the last incidents received</p>
+        : <p className="cx-state is-bad" role="alert">Incidents could not be loaded: {error}</p>)}
       <ol className="cx-reg-list" aria-label="Open incidents, most urgent first. Arrow keys move the selection." onKeyDown={onKey}>
         {loading && rows.length === 0 && Array.from({ length: 5 }, (_, i) => <li key={i} className="cx-skeleton" aria-hidden="true" />)}
         {visible.map((r) => (
