@@ -57,6 +57,14 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   Anything weaker becomes its own incident plus a candidate for a helper
   (`niriksha_confirm_match` / `niriksha_reject_match`). Thresholds live in the
   `niriksha.consolidate_report` policy guards.
+- **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
+  some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
+  disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.
+- **Different problem type**: never linked automatically. The same place (GPS within 1 km, or the
+  same locality without GPS), within six hours and with two or more specific details in common, goes
+  to review ("different problem type, but the same place").
+- **Head counts** in the Command Centre show the largest figure any report states, not the sum:
+  linked reports describe the same people.
 - **Concurrency**: each consolidation takes advisory locks on its area (0.05° cells and its
   locality) and decides again under the locks; a stale plan fails and is re-planned.
 - **Helpers** can unlink a wrongly linked report (`niriksha_unlink_report`), replace a primary

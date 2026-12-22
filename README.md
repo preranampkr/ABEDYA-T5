@@ -1,42 +1,118 @@
 # ABHEDYA
 
-A smart solution for disaster prediction, emergency response, and faster recovery.
+**A flood-response platform where four AI agents sort the chaos and people make the calls.**
 
-## Development
+In a flood, a control room is flooded too: with repeated reports, stories that change as the water
+rises, and messages that contradict each other. ABHEDYA's agents group duplicate reports, score
+urgency with reasons you can read, propose the right rescue team and keep citizens informed. Anything
+that cannot be undone, such as sending a team or a public alert, waits for a person.
+
+Built for Udupi district, Karnataka. Free and open-source data only.
+
+## What it does
+
+| Problem in a real flood | What ABHEDYA does |
+|---|---|
+| Ten neighbours report the same house | **NIRIKSHA** joins them into one incident, but only on strong evidence: same place (GPS within 1 km), same type, close in time, and at least two specific details in common. Weaker matches go to a person. |
+| A caller's story changes ("3 trapped" becomes "8 trapped") | The new report is added, never overwritten. The incident shows exactly what changed, and **TATPAR** re-scores it. |
+| Someone says "everyone is safe" while others report people trapped | Never merged automatically. Marked as a contradiction for a person to decide. One message can never cancel a rescue. |
+| A caller picks a different problem type as things get worse | Same place, same details, different type: sent to a person to compare, never linked automatically. |
+| Who needs help first? | **TATPAR** scores every incident with a list of points (people trapped, injuries, elderly, depth of water...). No black box. |
+| Which team should go? | **RAKSHA** ranks free teams by skills, then distance, and proposes one. A person approves. If priority rises later, it proposes a review and teams that could reinforce. |
+| People need to know what is happening | **SANDESH** sends in-app updates built only from verified facts. It never claims a message was delivered when it was only queued. |
+| No mobile signal | The citizen app saves reports on the phone and sends them when signal returns, never twice. |
+
+## Humans stay in charge
+
+| Done by the agents on their own | Always needs a person |
+|---|---|
+| Recording risk from weather and river data | Confirming a report is genuine |
+| Joining clear duplicates | Sending or reassigning a rescue team |
+| Scoring priority | Public alerts |
+| Citizen updates from verified facts | Replacing a report, merging a disputed match, reinforcement |
+
+The strictest of three settings always wins: the action's own policy, a global switch (shadow,
+supervised or automatic) and whether the agent is enabled. Every decision is recorded with its
+reasons, and the final checks (team still free, no mixing of simulated and real data) are made in the
+database, not trusted to the agent.
+
+## How it works
+
+```
+Citizen app ──► report ──► database event ──► orchestrator ──► task queue
+                                                                   │
+        worker (hosted, every minute, or woken instantly) ◄────────┘
+          └─ agent reads the facts and proposes an action
+               └─ executor: policy, global switch, safety checks
+                    ├─ executed            (routine, reversible)
+                    ├─ awaiting approval   (a person decides in the Command Centre)
+                    └─ escalated           (a check failed or the evidence was unclear)
+                         └─ the change creates the next event, which wakes the next agent
+```
+
+- **Agents never write to the data directly.** They propose; the executor runs the same database
+  functions a human operator uses, which re-check every rule.
+- **Life-safety decisions use rules that can be checked and explained.** The optional language model
+  (Claude, off by default: `ABHEDYA_SANDESH_LLM=claude`) only rewords SANDESH messages, is
+  validated against the facts and falls back to a template. It never decides who gets rescued.
+- **Environmental data** (NIRIKSHA): Open-Meteo weather and GloFAS river flow, Sentinel satellite
+  passes (Copernicus, Element 84 Earth Search, NASA CMR). It is context for a person only: an
+  unverified environmental alert never causes a dispatch.
+
+Full details: [docs/AGENTS.md](./docs/AGENTS.md) (agents, events, execution modes, matching rules,
+reliability, simulation).
+
+## Where to look
+
+| Page | What it is |
+|---|---|
+| `/companion/victim` | Citizen report form (no account needed, works offline) |
+| `/companion/responder` | Responder view: assigned job, field updates (blocked, on scene) |
+| `/ops` | Command Centre: incidents, decisions waiting, teams, map |
+| `/ops/incidents/<id>` | One incident: reports, conflicts, TATPAR score, decision trace, timeline |
+| `/admin/agents` | Agent status and the global autonomy switch |
+
+## Tested
+
+- **309 automated tests** (`npm test`) against a real PostgreSQL engine (PGlite) with every
+  migration applied: matching, contradictions, scoring, dispatch, approvals, access rules,
+  offline replay, simulation isolation and the end-to-end agent workflow.
+- **Concurrency tests** (`npm run test:concurrency`) need a full PostgreSQL server (`TEST_PG_URL`) and
+  are skipped without one.
+- `npm run verify` runs the type check, lint, build and tests together.
+
+## Run it
 
 ```sh
 npm install
+cp .env.example .env.local   # set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
 npm run dev
 ```
 
-Vite prints the local URL after the development server starts. Use `npm run build` to create a production build and `npm run preview` to serve that build locally.
-
-## Supabase configuration
-
-Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and either `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY` for your Supabase project. These are public client credentials; never put a service-role key in the frontend or commit real environment values.
-
-Authentication, role-based workspaces, helper approvals, and SANKET persistence use Supabase. The SQL files under `supabase/migrations/` are not run by the app or build. Review and apply them to the intended project only with explicit approval; the security-remediation migration deletes demo reports and changes report contact-data storage.
-
-Without Supabase configuration, authentication and remote persistence are unavailable. A local-only prototype preview is available in development; it does not dispatch assistance. DRISHTI live weather and official alerts are not connected.
-
-MEDHA reads original SANKET reports and offers advisory duplicate flags, explainable priority suggestions, reviewer decisions, and a verified-only JSON handoff for SENA. Its schema/RPC proposal and the priority-authority hardening migration (`20261105000100_medha_incident_intelligence.sql`, then `20261105000200_medha_priority_authority.sql`) are not active until reviewed and explicitly applied in order. The priority hardening moves authoritative scoring to PostgreSQL and separates append-only overrides. Local demonstration records are labeled and excluded from operational metrics and handoff.
-
-See [supabase/STAGING.md](./supabase/STAGING.md) for staging-only Supabase CLI setup, safe environment configuration, migration procedure, and MEDHA validation cases. No staging project is configured by this repository.
+The worker runs separately with server-only credentials (`SUPABASE_URL`,
+`SUPABASE_SERVICE_ROLE_KEY`): `node worker/main.ts`. Never put a service-role key in the frontend
+or in a `VITE_` variable. Database changes are in `supabase/migrations/` and are applied only with
+approval; see [supabase/STAGING.md](./supabase/STAGING.md).
 
 ## Stack
 
-- React with TypeScript and Vite
-- Tailwind CSS v4 through its Vite plugin
-- React Router
-- Lucide React
-- Supabase JS client
+React 19, TypeScript, Vite, Tailwind CSS v4, Supabase (PostgreSQL, row-level security, cron),
+Vercel serverless functions, Node worker.
 
-## Source layout
+| Folder | Contents |
+|---|---|
+| `src/features/companion` | Citizen and responder app |
+| `src/features/ops` | Command Centre |
+| `worker/agents` | NIRIKSHA, TATPAR, RAKSHA, SANDESH |
+| `packages/` | Shared contracts, environment data, RAKSHA ranking rules |
+| `api/` | Serverless endpoints |
+| `supabase/migrations` | Database schema, rules and the executor |
+| `tests/` | Automated tests |
 
-- `src/app`: application entry and route configuration
-- `src/pages`: route-level pages
-- `src/components`: shared UI components
-- `src/features`: feature-specific modules
-- `src/lib`: shared utilities and integrations
-- `src/types`: shared TypeScript types
-- `src/assets`: static assets imported by the application
+## Honest limits
+
+- Matching uses rules by default. An optional local sentence-embedding model can add advice
+  (`worker/semantic`) but is not configured in the hosted demo.
+- Reports from the public app are labelled "identity unverified". Phone verification by SMS is not
+  used.
+- Demo data runs on a staging project. It is not connected to any official alert system.
