@@ -3,7 +3,7 @@
 // nobody reported is null (never zero), and distances are straight-line because nothing
 // records road travel.
 import {
-  actionReportIds, actionStatus, distanceKm, hasContradictingReview, hasUnverifiedReporter, isActiveOrder, isPendingDecision, isTeamBlocked,
+  actionReportIds, actionStatus, distanceKm, hasContradictingReview, hasUnverifiedReporter, isActiveOrder, isPendingDecision, isTeamBlocked, reportedFigure,
   unitPosition, type ActionRow, type DatasetMode, type FieldActivity, type IncidentView, type LooseReport, type Priority, type UnitRow,
 } from '../model.ts'
 
@@ -40,11 +40,6 @@ const STAGE_WORD: Record<string, string> = {
 }
 export const orderStage = (status: string) => STAGE_WORD[status] ?? status.replace(/_/g, ' ')
 
-function reportedSum(incident: IncidentView, key: 'peopleTrapped' | 'peopleAffected'): number | null {
-  const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
-  return values.length ? values.reduce((a, b) => a + b, 0) : null
-}
-
 export function registerRow(incident: IncidentView, field: FieldActivity | null, unverified: string[] | null, now: number): RegisterRow {
   const report = incident.primary?.report ?? null
   const oldest = incident.pendingDecisions.slice().sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
@@ -65,8 +60,8 @@ export function registerRow(incident: IncidentView, field: FieldActivity | null,
     contradicting: hasContradictingReview(incident.candidates),
     verified: report?.verificationStatus === 'verified',
     unverifiedIdentity: hasUnverifiedReporter(unverified, incident.members),
-    trapped: reportedSum(incident, 'peopleTrapped'),
-    affected: reportedSum(incident, 'peopleAffected'),
+    trapped: reportedFigure(incident, 'peopleTrapped'),
+    affected: reportedFigure(incident, 'peopleAffected'),
     updatedAt: incident.lastActivityAt || incident.row.created_at,
     coverage,
     simulated: incident.simulated,

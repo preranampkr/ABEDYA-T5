@@ -6,7 +6,7 @@ import SituationMap from '../SituationMap'
 import { actionPhrase, SEVERITY_COLOUR } from '../identity'
 import {
   AGENT_ORDER, agentGlyphState, buildTimeline, compareIncidents, decisionSla, dispatchRange, distanceKm, FIELD_STATUS_LABEL, fieldReportsFor, inScope,
-  hasContradictingReview, hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, messageDelivery, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
+  hasContradictingReview, hasUnverifiedReporter, isPendingDecision, isTeamBlocked, latestFieldStatus, messageDelivery, reportedFigure, summariseAgents, suppliesFor, unitPosition, type ActionRow, type IncidentView, type UnitRow,
 } from '../model'
 import { useOps } from '../OpsContext'
 import { Age, DecisionCard, PriorityTag, RangeBadge, SimTag } from '../ui'
@@ -204,8 +204,7 @@ function MapKey({ unlocated, mode }: { unlocated: number; mode: string }) {
 function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; units: UnitRow[]; onClose: () => void }) {
   const { snapshot } = useOps()
   const report = incident.primary?.report
-  const impacts = incident.members.map((m) => m.report?.reportedImpacts).filter(Boolean)
-  const total = (k: 'peopleAffected' | 'peopleTrapped') => impacts.reduce((n, x) => n + (x?.[k] ?? 0), 0)
+  const total = (k: 'peopleAffected' | 'peopleTrapped') => reportedFigure(incident, k)
   const order = incident.activeOrder
   const unit = order ? units.find((u) => u.id === order.unit_id) : undefined
   const lastLog = order?.field_logs?.length ? order.field_logs[order.field_logs.length - 1] : null
@@ -225,8 +224,8 @@ function IncidentDrawer({ incident, units, onClose }: { incident: IncidentView; 
 
       <dl className="cc-facts">
         <div><dt>Reports</dt><dd>{incident.members.length}</dd></div>
-        <div><dt>People affected</dt><dd>{impacts.length ? total('peopleAffected') : '—'}</dd></div>
-        <div><dt>Trapped</dt><dd className={total('peopleTrapped') ? 'is-bad' : ''}>{impacts.length ? total('peopleTrapped') : '—'}</dd></div>
+        <div><dt>People affected</dt><dd>{total('peopleAffected') ?? '—'}</dd></div>
+        <div><dt>Trapped</dt><dd className={total('peopleTrapped') ? 'is-bad' : ''}>{total('peopleTrapped') ?? '—'}</dd></div>
         <div><dt>Verification</dt><dd className="cc-facts-word">{report?.verificationStatus === 'verified' ? 'Verified' : 'Not verified'}</dd></div>
         {hasUnverifiedReporter(snapshot.unverified, incident.members) && <div><dt>Reporter</dt><dd className="cc-facts-word">Public report, identity unverified</dd></div>}
       </dl>

@@ -5,7 +5,7 @@ import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
-  ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
+  ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, reportedFigure, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
 import { CandidateComparison, ConflictPanel, IncidentTimeline, WorkflowStrip } from './IncidentAnalysis'
 import { useIncidentHistory } from './useIncidentHistory'
@@ -412,10 +412,7 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
 
 /** What happened, where, and the few figures a responder needs first. Every value comes from the incident's reports. */
 function IncidentHero({ incident }: { incident: IncidentView }) {
-  const sum = (key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople') => {
-    const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
-    return values.length ? values.reduce((a, b) => a + b, 0) : null
-  }
+  const sum = (key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople') => reportedFigure(incident, key)
   const place = [incident.location?.label, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'
   // TATPAR's recorded assessment first; the live recalculation only when none is recorded yet.
   const recorded = incident.primary?.analysis ?? null

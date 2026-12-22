@@ -1098,6 +1098,16 @@ export interface WorkflowStage { key: string; agent: string | null; label: strin
 
 /** True when a pending match review for this incident records contradicting details. */
 /** Reports waiting for a person to say whether they duplicate an open incident (one per report). */
+/**
+ * A head count stated by an incident's reports. Linked reports describe the same incident, so their
+ * counts are not added together: the largest stated figure is shown, and disagreements between
+ * reports are listed by NIRIKSHA's comparison. Null when no report states the figure.
+ */
+export function reportedFigure(incident: IncidentView, key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople'): number | null {
+  const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
+  return values.length ? Math.max(...values) : null
+}
+
 export function reportsToMatch(incidents: IncidentView[], scope: Scope): string[] {
   return [...new Set(incidents.filter((i) => i.open && inScope(i.simulated, scope)).flatMap((i) => i.candidates).filter((c) => c.decision === 'pending').map((c) => c.report_id))]
 }

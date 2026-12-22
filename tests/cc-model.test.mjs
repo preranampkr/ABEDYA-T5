@@ -51,6 +51,13 @@ test('register rows keep unreported figures null and put waiting decisions first
   assert.deepEqual(row.coverage, { kind: 'decision', minutes: 20, action: 'raksha.dispatch_unit' })
   assert.equal(row.verified, false)
 
+  // Two linked reports of the same 2 trapped people are one group of 2, not 4.
+  const both = { reportedImpacts: { peopleAffected: null, reportedInjuries: null, vulnerablePeople: null, peopleTrapped: 2 } }
+  const [dup] = buildIncidents(snap({ reports: [report('SNK-1', both), report('SNK-2', { ...both, createdAt: at(2) })] }))
+  assert.equal(registerRow(dup, null, null, NOW).trapped, 2, 'duplicate reports are not added together')
+  const [grew] = buildIncidents(snap({ reports: [report('SNK-1', both), report('SNK-2', { createdAt: at(2), reportedImpacts: { ...both.reportedImpacts, peopleTrapped: 8 } })] }))
+  assert.equal(registerRow(grew, null, null, NOW).trapped, 8, 'the largest stated figure is shown')
+
   const calm = { ...row, id: 'B', coverage: { kind: 'covered', unit: 'x', stage: 'en route' }, priority: 'critical' }
   const uncovered = { ...row, id: 'C', coverage: { kind: 'uncovered' }, priority: 'high' }
   assert.deepEqual([calm, uncovered, row].sort(triageOrder).map((r) => r.id), ['INC-1', 'C', 'B'])
