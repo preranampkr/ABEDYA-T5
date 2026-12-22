@@ -74,9 +74,12 @@ reliability, simulation).
 
 ## Tested
 
-- **309 automated tests** (`npm test`) against a real PostgreSQL engine (PGlite) with every
+- **310 automated tests** (`npm test`) against a real PostgreSQL engine (PGlite) with every
   migration applied: matching, contradictions, scoring, dispatch, approvals, access rules,
   offline replay, simulation isolation and the end-to-end agent workflow.
+- **NIRIKSHA accuracy test** on 47 labelled report pairs, through the real submit-and-agents path:
+  **0 wrong joins**, 20 of 27 duplicates joined automatically and the other 7 sent to a person, and
+  all 6 contradictions sent to a person. See [docs/NIRIKSHA-ACCURACY.md](./docs/NIRIKSHA-ACCURACY.md).
 - **Concurrency tests** (`npm run test:concurrency`) need a full PostgreSQL server (`TEST_PG_URL`) and
   are skipped without one.
 - `npm run verify` runs the type check, lint, build and tests together.
