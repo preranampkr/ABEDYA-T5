@@ -15,7 +15,7 @@ Built for Udupi district, Karnataka. Free and open-source data only.
 |---|---|
 | Ten neighbours report the same house | **NIRIKSHA** joins them into one incident, but only on strong evidence: same place (GPS within 1 km), same type, close in time, and at least two specific details in common. Weaker matches go to a person. |
 | A caller's story changes ("3 trapped" becomes "8 trapped") | The new report is added, never overwritten. The incident shows exactly what changed, and **TATPAR** re-scores it. |
-| Someone says "everyone is safe" while others report people trapped | Never merged automatically. Marked as a contradiction for a person to decide. One message can never cancel a rescue. |
+| Someone says "everyone is safe" while others report people trapped | Never merged automatically. Marked as a contradiction for a person to decide. One message can never cancel a rescue. **NIRIKSHA asks instead of guessing:** both reporters get one in-app question ("Are people still trapped there right now?"), and their answers appear beside the comparison for the officer. |
 | A caller picks a different problem type as things get worse | Same place, same details, different type: sent to a person to compare, never linked automatically. |
 | Who needs help first? | **TATPAR** scores every incident with a list of points (people trapped, injuries, elderly, depth of water...). No black box. |
 | Which team should go? | **RAKSHA** ranks free teams by skills, then distance, and proposes one. A person approves. If priority rises later, it proposes a review and teams that could reinforce. |

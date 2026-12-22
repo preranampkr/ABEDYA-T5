@@ -60,6 +60,11 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.
+- **Asking the reporters** (`niriksha_clarifications`): when a match review contradicts its incident on a
+  life-safety fact, every reporter named in the contradiction gets one fixed in-app question ("Are people
+  still trapped there right now?": yes, no or not sure). Answers can change until a person decides the
+  review, are audited, and appear in the officer's comparison. They never link, unlink, send, recall or
+  cancel anything, and do not change any score. No language model, no SMS.
 - **Different problem type**: never linked automatically. The same place (GPS within 1 km, or the
   same locality without GPS), within six hours and with two or more specific details in common, goes
   to review ("different problem type, but the same place").

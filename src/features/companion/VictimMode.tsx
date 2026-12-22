@@ -7,7 +7,7 @@ import { useAuth } from '../../app/AuthContext'
 import type { AreaContext, Category, MyReport, Need, ReportDraft, Urgency } from './api'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
-import { EmailAccessCard, NotificationsPanel } from './CitizenInbox'
+import { EmailAccessCard, NotificationsPanel, QuestionsPanel } from './CitizenInbox'
 import { OutboxPanel } from './OutboxPanel'
 import { isOffline, useOutbox } from './useOutbox'
 
@@ -234,6 +234,7 @@ export default function VictimMode() {
         </section>
       )}
       {companion.audience === 'public' && <EmailAccessCard onChanged={() => setAccessVersion((v) => v + 1)} />}
+      <QuestionsPanel refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
       <NotificationsPanel refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
       <MyReports refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
     </div>

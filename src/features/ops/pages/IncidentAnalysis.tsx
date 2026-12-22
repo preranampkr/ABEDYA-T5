@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Clock3, GitCompare, ShieldAlert } from 'lucide-react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { buildTimeline, mergeTimeline, workflowStages, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
+import { buildTimeline, mergeTimeline, workflowStages, type CandidateClarification, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
 import { Age, Empty, Panel, SimTag } from '../ui'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -157,8 +157,11 @@ export function IncidentTimeline({ incident, history, error }: { incident: Incid
 /** The comparison behind a NIRIKSHA match review, loaded when a person asks for it. */
 export function CandidateComparison({ candidateId }: { candidateId: number }) {
   const [state, setState] = useState<{ data: ReportComparison | null; error: string | null; open: boolean; loading: boolean }>({ data: null, error: null, open: false, loading: false })
+  const [answers, setAnswers] = useState<CandidateClarification[] | null>(null)
   const load = async () => {
     setState((s) => ({ ...s, open: true, loading: true }))
+    // The reporters' answers are optional context: the comparison shows even if they cannot be read.
+    ops.candidateClarifications(candidateId).then((a) => setAnswers(a ?? [])).catch(() => setAnswers(null))
     try { setState({ data: await ops.candidateComparison(candidateId), error: null, open: true, loading: false }) }
     catch (e) { setState({ data: null, error: e instanceof Error ? e.message : 'Could not compare', open: true, loading: false }) }
   }
@@ -178,9 +181,19 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
         </ul>
       )}
       {c.agreements.length > 0 && <p className="ops-muted">Agree: {c.agreements.join(' · ')}</p>}
+      {answers && answers.length > 0 && (
+        <div>
+          <p className="ops-muted"><strong>NIRIKSHA asked the reporters:</strong> “{answers[0].question}” Their answers are information for you only; nothing changes until you decide.</p>
+          <ul className="ops-list ops-list-compact">
+            {answers.map((a) => <li key={a.reportId}><code>{a.reportId}</code> {a.answer ? <span className={`ops-tag ${a.answer === 'yes' ? 'ops-tag-bad' : a.answer === 'no' ? 'ops-tag-ok' : ''}`}>{ANSWER_WORD[a.answer]}</span> : <span className="ops-muted">No answer yet</span>}{a.answeredAt ? <span className="ops-muted"> · {new Date(a.answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> : null}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
+
+const ANSWER_WORD = { yes: 'Yes, still trapped', no: 'No, nobody trapped', unsure: 'Not sure' } as const
 
 const STAGE_ICON = { done: CheckCircle2, waiting: Clock3, attention: AlertTriangle, not_yet: CircleDashed } as const
 const STAGE_WORD = { done: 'Done', waiting: 'Waiting for a person', attention: 'Needs attention', not_yet: 'Not yet' } as const

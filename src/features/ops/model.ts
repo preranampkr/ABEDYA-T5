@@ -1113,6 +1113,9 @@ export function reportedFigure(incident: IncidentView, key: 'peopleAffected' | '
 // Advice only. A person changes a policy; nothing here changes one.
 // ---------------------------------------------------------------------------
 
+/** A reporter's answer to NIRIKSHA's question about a contradiction (no names or contact details). */
+export interface CandidateClarification { reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null }
+
 export interface DecidedAction { action_type: string; status: string; simulation_run_id: string | null; target_id: string; decided_at: string }
 export type AutonomyAdvice = 'by_design' | 'earned' | 'lost' | 'keep' | 'too_few'
 export interface AutonomyRecord {

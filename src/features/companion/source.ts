@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { PreparedWrite, SendOutcome } from './outbox'
-import type { AreaContext, Assignment, DatasetMode, FieldStatus, Health, IncidentEvidence, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
+import type { AreaContext, Assignment, Clarification, DatasetMode, FieldStatus, Health, IncidentEvidence, MyReport, NotificationFeed, ReportDraft, ServiceStatus, SupplyItem } from './api'
 
 /**
  * Where the companion screens get their data. `live` is the authenticated API
@@ -20,6 +20,9 @@ export interface CompanionSource extends CompanionSourceOffline {
   /** In-app notifications about the citizen's own reports (live sources only). */
   notifications?(): Promise<NotificationFeed>
   markNotificationsRead?(ids: number[] | null): Promise<{ marked: number }>
+  /** NIRIKSHA's questions about the citizen's own reports (live sources only). */
+  questions?(): Promise<Clarification[]>
+  answerQuestion?(id: number, answer: 'yes' | 'no' | 'unsure'): Promise<{ ok: boolean; code?: string; message?: string }>
   assignments(mode: DatasetMode): Promise<Assignment[]>
   /** Read-only evidence for an assigned incident (live sources only). */
   evidence?(reportId: string, mode: DatasetMode): Promise<IncidentEvidence>

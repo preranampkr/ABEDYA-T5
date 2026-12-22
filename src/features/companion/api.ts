@@ -67,7 +67,9 @@ export interface MyReport {
   dismissal?: null | { category: string; message: string; at: string }
 }
 export type NotificationKind = 'report_received' | 'under_review' | 'team_assigned' | 'team_on_the_way'
-  | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message'
+  | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message' | 'clarification'
+/** A question NIRIKSHA asks about the citizen's own report when another report contradicts it. */
+export interface Clarification { id: number; reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null; open: boolean }
 /** An in-app notification about the citizen's own report, recorded by the database when its status changed. */
 export interface CitizenNotification {
   id: number
@@ -193,6 +195,12 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
       if (res.status >= 400) throw refusal(res)
       return (res.body as { result: { marked: number } }).result
     },
+    questions: async () => (await view<{ questions: Clarification[] }>('questions')).questions,
+    answerQuestion: async (id: number, answer: 'yes' | 'no' | 'unsure') => {
+      const res = await send('/api/companion', { method: 'POST', body: JSON.stringify({ action: 'answer', id, answer }) }, getToken)
+      if (res.status >= 400) throw refusal(res)
+      return (res.body as { result: { ok: boolean; code?: string; message?: string } }).result
+    },
     assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
     evidence: async (reportId: string, mode: DatasetMode) => (await view<{ evidence: IncidentEvidence }>('evidence', { reportId, mode })).evidence,
     openIncidents: async (mode: DatasetMode) => (await view<{ incidents: Assignment[] }>('open-incidents', { mode })).incidents,
@@ -224,6 +232,8 @@ export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionS
     myReports: client.myReports,
     notifications: client.notifications,
     markNotificationsRead: client.markNotificationsRead,
+    questions: client.questions,
+    answerQuestion: client.answerQuestion,
     assignments: client.assignments,
     openIncidents: client.openIncidents,
     evidence: client.evidence,

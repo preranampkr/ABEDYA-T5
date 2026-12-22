@@ -1,8 +1,66 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Bell, CheckCheck, KeyRound, Mail } from 'lucide-react'
-import type { CitizenNotification, NotificationFeed } from './api'
+import { Bell, CheckCheck, CircleHelp, KeyRound, Mail } from 'lucide-react'
+import type { CitizenNotification, Clarification, NotificationFeed } from './api'
 import { emailAccessState, requestEmailCode, signOutPublic, verifyEmailCode, type EmailAccessState } from './publicEmailAccess'
 import { useCompanionSource } from './source'
+
+const ANSWER_WORD = { yes: 'Yes', no: 'No', unsure: 'Not sure' } as const
+
+/**
+ * NIRIKSHA's questions about the citizen's own reports, asked when another report about the same
+ * place says something different. The answer goes to the officer deciding; it never sends, recalls
+ * or cancels a team by itself. Shown only when there is a question.
+ */
+export function QuestionsPanel({ refreshKey }: { refreshKey: string }) {
+  const companion = useCompanionSource()
+  const [items, setItems] = useState<Clarification[] | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState<number | null>(null)
+  const load = useCallback(async () => {
+    if (!companion.questions) return
+    try { setItems(await companion.questions()) } catch { /* no session or no access: nothing to ask */ }
+  }, [companion])
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0)
+    const id = window.setInterval(() => void load(), companion.pollMs)
+    return () => { window.clearTimeout(first); window.clearInterval(id) }
+  }, [load, refreshKey, companion.pollMs])
+  if (!companion.questions || !items || items.length === 0) return null
+  const answer = async (q: Clarification, value: 'yes' | 'no' | 'unsure') => {
+    if (!companion.answerQuestion) return
+    setBusy(q.id); setNote(null)
+    try {
+      const r = await companion.answerQuestion(q.id, value)
+      setNote(r.ok ? 'Thank you. Your answer has been passed to the response team.' : r.message ?? 'Your answer could not be saved.')
+      await load()
+    } catch (e) { setNote(e instanceof Error ? e.message : 'Your answer could not be saved.') } finally { setBusy(null) }
+  }
+  return (
+    <section className="cmp-card" aria-labelledby="cmp-questions">
+      <h2 id="cmp-questions"><CircleHelp size={18} aria-hidden="true" /> Questions for you</h2>
+      {note && <p className="cmp-muted" role="status">{note}</p>}
+      <ul className="cmp-inbox">
+        {items.map((q) => (
+          <li key={q.id} className={q.open && !q.answer ? 'is-unread' : ''}>
+            <div className="cmp-inbox-item" style={{ cursor: 'default' }}>
+              <strong>{q.question}</strong>
+              <span className="cmp-muted">About report {q.reportId}</span>
+              {q.open ? (
+                <span className="cmp-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  {(['yes', 'no', 'unsure'] as const).map((v) => (
+                    <button key={v} type="button" className={`cmp-btn ${q.answer === v ? 'cmp-btn-primary' : 'cmp-btn-quiet'}`} disabled={busy === q.id}
+                      aria-pressed={q.answer === v} onClick={() => void answer(q, v)}>{ANSWER_WORD[v]}</button>
+                  ))}
+                </span>
+              ) : <span className="cmp-muted">{q.answer ? `You answered: ${ANSWER_WORD[q.answer]}. ` : ''}A person has decided. Thank you.</span>}
+              {q.open && q.answer && <span className="cmp-muted">You answered: {ANSWER_WORD[q.answer]}. You can change it until a person decides.</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 /**
  * The citizen's in-app notifications: recorded by the database when their own report's

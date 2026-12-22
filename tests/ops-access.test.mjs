@@ -130,6 +130,7 @@ test('every RPC the workspace calls refuses citizens', async () => {
     ops_notified_messages: {},
     ops_refresh_incident_picture: { p_incident: 'INC-0001' },
     niriksha_candidate_comparison: { p_candidate_id: 1 },
+    niriksha_candidate_clarifications: { p_candidate_id: 1 },
     ops_dismiss_report: { p_idempotency_key: 'citizen-dismiss-0001', p_report_id: ownReport, p_category: 'test_record', p_reason: 'Trying as a citizen', p_dataset_mode: 'live_demo' },
   }
   assert.deepEqual(rpcs, Object.keys(dummy).sort(), 'the test covers exactly the RPCs the workspace calls')

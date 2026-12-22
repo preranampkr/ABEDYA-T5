@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type CandidateClarification, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -172,6 +172,8 @@ export const ops = {
     if (error) throw new Error(error.message)
     return (data ?? []) as DecidedAction[]
   },
+  /** What the reporters answered when NIRIKSHA asked them about a contradiction. Information only. */
+  candidateClarifications: (candidateId: number) => callRpc('niriksha_candidate_clarifications', { p_candidate_id: candidateId }) as Promise<CandidateClarification[] | null>,
   candidateComparison: (candidateId: number) => callRpc('niriksha_candidate_comparison', { p_candidate_id: candidateId }) as Promise<ReportComparison | null>,
 
   // Administrators: close a report that needs no response (no assignment or rescue is recorded).
