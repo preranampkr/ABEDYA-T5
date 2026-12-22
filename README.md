@@ -31,6 +31,12 @@ Built for Udupi district, Karnataka. Free and open-source data only.
 | Scoring priority | Public alerts |
 | Citizen updates from verified facts | Replacing a report, merging a disputed match, reinforcement |
 
+**Earned autonomy.** The Orchestrator page counts how often officers agreed with each kind of agent
+proposal. After 20 decisions with 95% agreement it suggests one step more independence (always ask,
+then approve first, then run alone); below 80% after 10 decisions it suggests a stricter mode. A
+person makes every change. Sending a team, a public alert and confirming a report are never
+suggested, however good the record. Live work and drills count; staging test records do not.
+
 The strictest of three settings always wins: the action's own policy, a global switch (shadow,
 supervised or automatic) and whether the agent is enabled. Every decision is recorded with its
 reasons, and the final checks (team still free, no mixing of simulated and real data) are made in the
@@ -70,11 +76,12 @@ reliability, simulation).
 | `/companion/responder` | Responder view: assigned job, field updates (blocked, on scene) |
 | `/ops` | Command Centre: incidents, decisions waiting, teams, map |
 | `/ops/incidents/<id>` | One incident: reports, conflicts, TATPAR score, decision trace, timeline |
+| `/ops/orchestrator` | Agent queue, execution policies, earned autonomy, audit trail |
 | `/admin/agents` | Agent status and the global autonomy switch |
 
 ## Tested
 
-- **310 automated tests** (`npm test`) against a real PostgreSQL engine (PGlite) with every
+- **315 automated tests** (`npm test`) against a real PostgreSQL engine (PGlite) with every
   migration applied: matching, contradictions, scoring, dispatch, approvals, access rules,
   offline replay, simulation isolation and the end-to-end agent workflow.
 - **NIRIKSHA accuracy test** on 47 labelled report pairs, through the real submit-and-agents path:

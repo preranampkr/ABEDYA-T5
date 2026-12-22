@@ -1108,6 +1108,72 @@ export function reportedFigure(incident: IncidentView, key: 'peopleAffected' | '
   return values.length ? Math.max(...values) : null
 }
 
+// ---------------------------------------------------------------------------
+// Earned autonomy: how often people agreed with each kind of agent proposal.
+// Advice only. A person changes a policy; nothing here changes one.
+// ---------------------------------------------------------------------------
+
+export interface DecidedAction { action_type: string; status: string; simulation_run_id: string | null; target_id: string; decided_at: string }
+export type AutonomyAdvice = 'by_design' | 'earned' | 'lost' | 'keep' | 'too_few'
+export interface AutonomyRecord {
+  actionType: string
+  agent: string
+  mode: string
+  consequential: boolean
+  approved: number
+  refusedAtFinalCheck: number
+  rejected: number
+  decisions: number
+  agreement: number | null
+  advice: AutonomyAdvice
+  suggestedMode: string | null
+  explanation: string
+}
+
+/** One step more or less independence: escalation < supervised < automatic. */
+const AUTONOMY_LADDER = ['escalation', 'supervised', 'automatic']
+export const AUTONOMY_RULES = { minToEarn: 20, earnAt: 0.95, minToLose: 10, loseBelow: 0.8 } as const
+
+/**
+ * The track record of every action type, from decisions people made on agent proposals. Staging
+ * test fixtures do not count; live work and simulation drills do. Approved means the person agreed,
+ * even if the final safety check then refused it (counted separately). Cancelled proposals, closed
+ * without a decision on their merits, do not count. Consequential actions (a team, a public alert,
+ * confirming a report) are never suggested for more independence: they stay with people by design.
+ */
+export function earnedAutonomy(decided: DecidedAction[], reports: ReportRow[], policies: PolicyRow[]): AutonomyRecord[] {
+  const summary = new Map(reports.map((r) => [r.id, r.summary]))
+  const counted = decided.filter((a) => datasetOf(a.simulation_run_id, a.target_id, summary.get(a.target_id) ?? null) !== 'test_fixture')
+  return policies.map((p) => {
+    const mine = counted.filter((a) => a.action_type === p.action_type)
+    const approved = mine.filter((a) => a.status === 'executed' || a.status === 'failed').length
+    const refusedAtFinalCheck = mine.filter((a) => a.status === 'failed').length
+    const rejected = mine.filter((a) => a.status === 'rejected').length
+    const decisions = approved + rejected
+    const agreement = decisions ? approved / decisions : null
+    const step = AUTONOMY_LADDER.indexOf(p.mode_real)
+    const pct = agreement === null ? '' : `${Math.round(agreement * 100)}%`
+    const record = { actionType: p.action_type, agent: p.agent, mode: p.mode_real, consequential: p.consequential, approved, refusedAtFinalCheck, rejected, decisions, agreement }
+    if (p.consequential) {
+      return { ...record, advice: 'by_design' as const, suggestedMode: null,
+        explanation: decisions ? `People agreed with ${approved} of ${decisions} proposals (${pct}). It stays with a person by design, whatever the record.` : 'It stays with a person by design.' }
+    }
+    if (agreement !== null && decisions >= AUTONOMY_RULES.minToLose && agreement < AUTONOMY_RULES.loseBelow && step > 0) {
+      return { ...record, advice: 'lost' as const, suggestedMode: AUTONOMY_LADDER[step - 1],
+        explanation: `People rejected ${rejected} of ${decisions} proposals (agreement ${pct}). Consider a stricter mode until the agent's proposals improve.` }
+    }
+    if (decisions < AUTONOMY_RULES.minToEarn) {
+      return { ...record, advice: 'too_few' as const, suggestedMode: null,
+        explanation: `${decisions} of the ${AUTONOMY_RULES.minToEarn} decisions needed before any change is suggested.` }
+    }
+    if (agreement !== null && agreement >= AUTONOMY_RULES.earnAt && step >= 0 && step < AUTONOMY_LADDER.length - 1) {
+      return { ...record, advice: 'earned' as const, suggestedMode: AUTONOMY_LADDER[step + 1],
+        explanation: `People agreed with ${approved} of ${decisions} proposals (${pct}). A person may consider letting it run ${AUTONOMY_LADDER[step + 1]}.` }
+    }
+    return { ...record, advice: 'keep' as const, suggestedMode: null, explanation: `People agreed with ${approved} of ${decisions} proposals (${pct}). No change suggested.` }
+  })
+}
+
 export function reportsToMatch(incidents: IncidentView[], scope: Scope): string[] {
   return [...new Set(incidents.filter((i) => i.open && inScope(i.simulated, scope)).flatMap((i) => i.candidates).filter((c) => c.decision === 'pending').map((c) => c.report_id))]
 }
