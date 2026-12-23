@@ -71,6 +71,34 @@ sequenceDiagram
 Each arrow is a database event. Events carry the incident as `correlation_id` and the causing action
 as `causation_action_id`, which is how the decision trace on every incident page is built.
 
+### When a place goes quiet
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Worker tick
+  participant N as NIRIKSHA
+  participant T as TATPAR
+  participant K as RAKSHA
+  participant S as SANDESH
+  participant P as Duty officer
+  participant Cit as Earlier reporters
+  W->>N: scan: 2+ reports, then silence ≥ wait,<br/>incident open, last report not "all safe",<br/>risk nearby or road blocked
+  N->>N: flag (automatic): known, not known, clears when
+  N->>T: area.quiet
+  T->>T: significance from head count, risk, access, time
+  T->>K: area.assessed
+  T->>S: area.assessed
+  K->>P: team for a check (escalation: review only)
+  S->>P: "Are you safe?" draft (supervised)
+  P-->>S: approve
+  S->>Cit: in-app question
+  Cit-->>P: answer marks the area heard from
+```
+
+Silence alone never flags, and nothing here dispatches a team. A new report from the area also marks
+it heard from; a person closes the flag with a reason.
+
 ## 3. Who decides: the approval gate
 
 ```mermaid

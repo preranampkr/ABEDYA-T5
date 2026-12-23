@@ -105,6 +105,10 @@ A guard that fails or cannot be evaluated (for example, an unknown distance)
 | `raksha.dispatch_unit` | supervised | automatic | verified, no active order, unit available, same simulation scope, ≤ 80 km, capability match |
 | `sandesh.citizen_update` | automatic | automatic | ≤ 600 chars, names the incident, cites events |
 | `sandesh.public_alert` | supervised (admin) | automatic | risk ≥ high, names the district, cites events |
+| `niriksha.flag_quiet_area` | automatic | automatic | area still quiet, not already flagged (wait: guard `quiet_minutes`, set with `set_quiet_area_wait`, 5 to 240) |
+| `tatpar.assess_quiet_area` | automatic | automatic | quiet area open, significance valid |
+| `raksha.suggest_area_check` | escalation | escalation | quiet area open (review only, never dispatches) |
+| `sandesh.area_checkin` | supervised | supervised | quiet area open, body length, cites facts |
 
 Admins change these with `set_execution_policy`, `set_autonomy_cap` and
 `set_agent_enabled`. Every change is audited. Approvals go through
