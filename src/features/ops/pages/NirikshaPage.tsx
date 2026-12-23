@@ -3,6 +3,7 @@ import { useOps } from '../OpsContext'
 import { ops } from '../data'
 import { dismissalLabel, inScope, latestRiskByDistrict } from '../model'
 import { CandidateComparison } from './IncidentAnalysis'
+import { QuietAreasPanel } from './QuietAreas'
 import { Age, DismissReportAction, Empty, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
 
 const reasons = (value: unknown) => (Array.isArray(value) ? value.map(String).join(' · ') : '')
@@ -66,6 +67,8 @@ export default function NirikshaPage() {
           <p>NIRIKSHA groups citizen reports into incidents. It links a report on its own only when the evidence is strong and unambiguous; anything weaker becomes a review below. It also records weather and field observations.</p>
         </div>
       </header>
+
+      <div id="quiet"><QuietAreasPanel /></div>
 
       <Panel title="Match reviews" subtitle="Possible duplicates waiting for a person. Merging moves the report into the other incident; nothing is deleted." loading={loading} error={errors.candidates ?? null} empty={pendingMatches.length === 0} emptyText="No match reviews are waiting.">
         <div className="ops-stack">

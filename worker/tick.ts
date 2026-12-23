@@ -25,6 +25,8 @@ export interface TickResult {
   failed: number
   idle: boolean
   feeds: { recorded: number; duplicates: number; failed: string[] } | { error: string } | null
+  /** Quiet areas newly detected this tick (each becomes an event for NIRIKSHA), or the error. */
+  quietAreas: { checked: number; detected: number } | { error: string } | null
   ms: number
 }
 
@@ -32,7 +34,7 @@ export async function tick(options: TickOptions): Promise<TickResult> {
   const now = options.now ?? Date.now
   const started = now()
   const budget = options.budgetMs ?? 40_000
-  const result: TickResult = { cycles: 0, claimed: 0, succeeded: 0, failed: 0, idle: false, feeds: null, ms: 0 }
+  const result: TickResult = { cycles: 0, claimed: 0, succeeded: 0, failed: 0, idle: false, feeds: null, quietAreas: null, ms: 0 }
   if (options.feeds) {
     // A failing feed never stops the agents.
     try {
@@ -41,6 +43,13 @@ export async function tick(options: TickOptions): Promise<TickResult> {
     } catch (error) {
       result.feeds = { error: error instanceof Error ? error.message : String(error) }
     }
+  }
+  // Quiet areas: one cheap read per tick; a failure never stops the agents.
+  try {
+    const scan = await options.db.rpc<{ checked: number; detected: number }>('niriksha_scan_quiet_areas', { p_quiet_minutes: null })
+    result.quietAreas = { checked: scan?.checked ?? 0, detected: scan?.detected ?? 0 }
+  } catch (error) {
+    result.quietAreas = { error: error instanceof Error ? error.message : String(error) }
   }
   while (now() - started < budget) {
     const cycle = await runCycle({ db: options.db, composer: options.composer, worker: options.worker, trace: options.trace, leaseSeconds: 60 })

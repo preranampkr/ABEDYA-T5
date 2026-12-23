@@ -1,7 +1,7 @@
 import { embeddingsClientFromEnv, semanticEvidence } from '../semantic/embeddings.ts'
 import type { RiskLevel } from '../../packages/contracts/index.ts'
 import { describeEnvironment, NIRIKSHA_ENV_ALGORITHM, scoreEnvironment, type EnvKind } from '../../packages/environment/index.ts'
-import { loadEnvironment, loadIncident, type Agent } from './types.ts'
+import { describeAccess, loadEnvironment, loadIncident, type Agent, type QuietEvidence } from './types.ts'
 
 export const NIRIKSHA_ALGORITHM = 'niriksha-thresholds-1'
 
@@ -152,11 +152,39 @@ async function reviewPrimary(task: Parameters<Agent['handle']>[0], db: Parameter
   ]
 }
 
+/**
+ * Quiet areas: an area that was reporting went silent while conditions or access got worse. The
+ * database decides whether the evidence holds (and decides again when the action runs); NIRIKSHA
+ * explains it. Information for a person: never treated as proof of danger or of safety.
+ */
+async function flagQuietArea(task: Parameters<Agent['handle']>[0], db: Parameters<Agent['handle']>[1]['db']) {
+  const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)
+  const quietMinutes = Number(task.event.payload.quietMinutes ?? 60)
+  const ev = await db.rpc<QuietEvidence | null>('niriksha_quiet_area_evidence', { p_report_id: reportId, p_quiet_minutes: quietMinutes })
+  if (!ev) return []
+  const known = [
+    `${ev.reportCount} reports from ${ev.locality} between ${ev.firstReportAt.slice(11, 16)} and ${ev.lastReportAt.slice(11, 16)} UTC, then none for ${ev.quietMinutes} min`,
+    `still open: ${ev.incidentIds.join(', ')}`,
+    ev.lastKnownTrapped ? `last known: ${ev.lastKnownTrapped} people trapped` : null,
+    ev.risk ? `${ev.risk.level} environmental risk${ev.risk.distanceKm != null ? ` ${ev.risk.distanceKm} km away` : ' in the district'} (${ev.risk.kind === 'model_estimate' ? 'model estimate, not a measurement' : ev.risk.source})` : null,
+    ...describeAccess(ev.access),
+  ].filter(Boolean)
+  return [{
+    actionType: 'niriksha.flag_quiet_area' as const,
+    targetId: reportId,
+    args: { evidence: ev, quietMinutes },
+    rationale: `${ev.locality}, ${ev.district} went quiet. Known: ${known.join('; ')}. Not known: ${ev.unknown.join('; ')}. ` +
+      `This is an information gap, not a confirmed emergency. Clears when: ${ev.clearsWhen.join('; ')}.`,
+    idempotencyKey: `niriksha.flag_quiet:${reportId}`,
+  }]
+}
+
 export const niriksha: Agent = {
   name: 'NIRIKSHA',
   async handle(task, { db }) {
     if (task.event.type === 'incident.reported') return consolidate(task, db)
     if (task.event.type === 'incident.primary_review_needed') return reviewPrimary(task, db)
+    if (task.event.type === 'area.quiet_detected') return flagQuietArea(task, db)
     if (task.event.type !== 'observation.recorded') return []
     const observationId = String(task.event.payload.observationId ?? task.event.aggregateId)
     const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics; kind?: EnvKind | null; source?: string; sourceTime?: string | null } | null>(

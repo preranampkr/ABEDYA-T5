@@ -1,6 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
 import { describeEnvironment } from '../../packages/environment/index.ts'
-import { loadEnvironment, loadIncident, type Agent } from './types.ts'
+import { describeAccess, loadEnvironment, loadIncident, loadQuietArea, type Agent } from './types.ts'
 
 import {
   explainUnits, nextSteps, rankUnits, requiredCapabilities,
@@ -26,6 +26,27 @@ const describe = (o: { name: string; matched: number; of: number; distanceKm: nu
 export const raksha: Agent = {
   name: 'RAKSHA',
   async handle(task, { db }) {
+    if (task.event.type === 'area.assessed') {
+      // A team suited to checking a quiet area: advice for a person. Nothing is dispatched.
+      const area = await loadQuietArea(db, task.event.payload.quietAreaId)
+      if (!area || area.status === 'closed') return []
+      const incident = await loadIncident(db, area.latestReportId)
+      const required = requiredCapabilities(incident?.report.category ?? 'flooding', incident?.incident?.assistanceNeeds ?? incident?.report.assistanceNeeds ?? [])
+      const options = await rankedOptions(db, area.latestReportId, null, required)
+      const blocked = describeAccess(area.evidence.access)
+      return [{
+        actionType: 'raksha.suggest_area_check',
+        targetId: area.latestReportId,
+        args: { quietAreaId: area.id, requiredCapabilities: required, options, suggestedUnitId: options[0]?.id ?? null, distanceBasis: 'straight_line' },
+        rationale: (options.length
+          ? `To check ${area.locality} (${area.significance ?? 'unrated'} information gap): best suited ${describe(options[0])}` +
+            (options.length > 1 ? `; also ${options.slice(1).map(describe).join('; ')}` : '') + '.'
+          : `No available team suited to checking ${area.locality} (needs ${required.join(', ') || 'a general response'}).`) +
+          (blocked.length ? ` Access: ${blocked.join('; ')}; plan another way in.` : '') +
+          ' Review only: nothing is dispatched; a person decides whether to send a team.',
+        idempotencyKey: `raksha.area_check:${area.id}`,
+      }]
+    }
     if (task.event.type === 'incident.priority_changed') {
       const { incidentId, primaryReportId, from, to, orderId, orderPriority } = task.event.payload as Record<string, string | null>
       // Only a rise above the active order's priority needs a person to look at the response.

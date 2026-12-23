@@ -270,7 +270,39 @@ export interface FieldReportRow {
 export interface UnitSupplies { unitId: string; items: Record<string, number>; version: number; updatedAt: string }
 export interface FieldActivity { reports: FieldReportRow[]; supplies: UnitSupplies[] }
 
+/** NIRIKSHA quiet-area flag (public.niriksha_quiet_areas): information for a person, never proof of danger. */
+export interface QuietAreaRow {
+  id: number
+  place_key: string
+  locality: string
+  district: string
+  latest_report_id: string
+  simulation_run_id: string | null
+  status: 'open' | 'heard_from' | 'closed'
+  status_reason: string | null
+  status_at: string | null
+  significance: 'high' | 'moderate' | 'low' | null
+  significance_reasons: string[] | null
+  flagged_at: string
+  evidence: {
+    reportIds: string[]
+    reportCount: number
+    lastReportAt: string
+    quietMinutes: number
+    lastKnownTrapped: number | null
+    incidentIds: string[]
+    incidentId: string
+    risk: { level: string; kind: string | null; source: string; distanceKm: number | null } | null
+    access: Array<{ kind: 'blocked_road_report' | 'team_blocked'; reportId?: string; unitId?: string; summary?: string; at: string }>
+    unknown: string[]
+    clearsWhen: string[]
+  }
+}
+export interface CheckinAnswer { reportId: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null }
+
 export interface Snapshot {
+  /** Quiet areas flagged by NIRIKSHA, newest first. */
+  quietAreas: QuietAreaRow[] | null
   reports: ReportRow[] | null
   analyses: StoredAnalysisRow[] | null
   incidents: IncidentRow[] | null
@@ -369,7 +401,7 @@ export interface DismissalRow {
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
+  quietAreas: null, reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
   controls: null, observations: null, risks: null, environment: null, envSources: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
 }

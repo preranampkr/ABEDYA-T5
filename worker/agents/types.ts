@@ -71,3 +71,49 @@ export async function loadEnvironment(db: AgentDb, report: { latitude: number | 
     return null
   }
 }
+
+/** Why NIRIKSHA thinks an area went quiet (niriksha_quiet_area_evidence). */
+export interface QuietEvidence {
+  placeKey: string
+  locality: string
+  district: string
+  latestReportId: string
+  reportIds: string[]
+  reportCount: number
+  firstReportAt: string
+  lastReportAt: string
+  quietMinutes: number
+  lastKnownTrapped: number | null
+  incidentIds: string[]
+  incidentId: string
+  centre: { latitude: number; longitude: number } | null
+  risk: { level: string; score: number; reasons: string[]; source: string; kind: string | null; distanceKm: number | null } | null
+  access: Array<{ kind: 'blocked_road_report' | 'team_blocked'; reportId?: string; unitId?: string; at: string; summary?: string }>
+  simulationRunId: string | null
+  unknown: string[]
+  clearsWhen: string[]
+}
+
+export interface QuietArea {
+  id: number
+  locality: string
+  district: string
+  latestReportId: string
+  simulationRunId: string | null
+  status: 'open' | 'heard_from' | 'closed'
+  significance: 'high' | 'moderate' | 'low' | null
+  evidence: QuietEvidence
+}
+
+export async function loadQuietArea(db: AgentDb, id: unknown): Promise<QuietArea | null> {
+  const areaId = Number(id)
+  if (!Number.isInteger(areaId)) return null
+  return (await db.rpc<QuietArea | null>('agent_quiet_area_context', { p_area_id: areaId })) ?? null
+}
+
+/** One line per piece of access evidence. */
+export function describeAccess(access: QuietEvidence['access']): string[] {
+  return access.map((a) => a.kind === 'blocked_road_report'
+    ? `road reported blocked (${a.reportId}${a.summary ? `: "${a.summary}"` : ''})`
+    : `team ${a.unitId} reported blocked on the way to ${a.reportId}`)
+}

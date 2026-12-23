@@ -1,6 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
 import type { Composer } from '../composer.ts'
-import { loadEnvironment, loadIncident, simulationPrefix, type Agent } from './types.ts'
+import { loadEnvironment, loadIncident, loadQuietArea, simulationPrefix, type Agent } from './types.ts'
 
 interface RiskContext {
   id: string
@@ -29,6 +29,23 @@ export const sandesh: Agent = {
     const event = task.event
     const factRefs = [String(event.id)]
 
+    if (event.type === 'area.assessed') {
+      // A fixed, in-app check-in for the area's earlier reporters; a person approves before it is
+      // sent. No language model: the wording is the same every time.
+      const area = await loadQuietArea(db, event.payload.quietAreaId)
+      if (!area || area.status === 'closed') return []
+      const body = `${simulationPrefix(area.simulationRunId)}ABHEDYA check-in for ${area.locality}: we have not received a report ` +
+        `from your area for about ${area.evidence.quietMinutes} minutes. Please tell us whether you and the people with you are safe, ` +
+        'using the question in the app. If you are in danger, call 112.'
+      return [{
+        actionType: 'sandesh.area_checkin',
+        targetId: area.latestReportId,
+        args: { quietAreaId: area.id, body, factRefs, composedBy: 'template', language: 'en' },
+        rationale: `${area.locality} has been silent for ${area.evidence.quietMinutes} min (${area.significance ?? 'unrated'} information gap). ` +
+          `Ask its ${area.evidence.reportCount} earlier report(s) in the app whether people are safe. Sent only after a person approves; no SMS.`,
+        idempotencyKey: `sandesh.checkin:${area.id}`,
+      }]
+    }
     if (event.type === 'risk.assessed') {
       const risk = await db.rpc<RiskContext | null>('agent_risk_context', { p_risk_id: String(event.payload.riskId) })
       if (!risk || risk.alreadyAlerted) return []

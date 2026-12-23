@@ -11,6 +11,7 @@ import Register from '../cc/Register'
 import Resources from '../cc/Resources'
 import Surface from '../cc/Surface'
 import { useIncidentHistory } from './useIncidentHistory'
+import { QuietAreasStrip } from './QuietAreas'
 import '../cc/cc.css'
 
 /** The selected incident's history names who decided; it loads only while an incident is selected. */
@@ -63,6 +64,7 @@ export default function CommandCentre() {
   return (
     <div className="ops-page cx" data-decisions={decisions}>
       <OperationalHeader />
+      <QuietAreasStrip />
       <div className="cx-grid">
         <Register rows={rows} ungrouped={ungrouped} selectedId={selected?.id ?? null} selectedReportId={loose?.report.id ?? null}
           onSelect={select} onSelectReport={(id) => choose('r', id)} loading={loading} error={errors.incidents} now={now} hidden={hidden.reports + hidden.units} />

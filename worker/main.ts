@@ -50,6 +50,12 @@ while (!stopping) {
     }
   }
   try {
+    const scan = await db.rpc<{ detected: number }>('niriksha_scan_quiet_areas', { p_quiet_minutes: null })
+    if (scan?.detected) log(`quiet areas: ${scan.detected} newly detected`)
+  } catch (error) {
+    log(`quiet-area scan error: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  try {
     const cycle = await runCycle({ db, composer, worker, log, trace })
     if (cycle.claimed > 0) log(`cycle: ${cycle.claimed} claimed, ${cycle.succeeded} done, ${cycle.failed} failed`)
   } catch (error) {

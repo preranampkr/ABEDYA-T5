@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type CandidateClarification, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type CandidateClarification, type CheckinAnswer, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -63,6 +63,7 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['dismissals', db.from('sanket_report_dismissals').select('*').order('dismissed_at', { ascending: false }).limit(300)],
     ['environment', db.from('niriksha_observations').select('*').not('kind', 'is', null).order('observed_at', { ascending: false }).limit(400)],
     ['envSources', db.from('env_source_status').select('*').order('source_id')],
+    ['quietAreas', db.from('niriksha_quiet_areas').select('*').order('flagged_at', { ascending: false }).limit(50)],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>
@@ -154,6 +155,9 @@ export const ops = {
     callRpc('record_medha_priority_override', { p_report_id: reportId, p_override_priority: priority, p_reason: requireReason(reason) }),
 
   // NIRIKSHA helper decisions.
+  /** Check-in answers for a quiet area (staff only, no contact details). */
+  quietAreaCheckins: (areaId: number) => callRpc('niriksha_quiet_area_checkins', { p_area_id: areaId }) as Promise<CheckinAnswer[] | null>,
+  closeQuietArea: (areaId: number, reason: string) => callOutcomeRpc('niriksha_close_quiet_area', { p_area_id: areaId, p_reason: requireReason(reason) }),
   confirmMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_confirm_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),
   rejectMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_reject_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),
   unlinkReport: (reportId: string, reason: string) => callOutcomeRpc('niriksha_unlink_report', { p_report_id: reportId, p_reason: requireReason(reason) }),
