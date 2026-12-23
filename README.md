@@ -11,6 +11,22 @@ that cannot be undone, such as sending a team or a public alert, waits for a per
 
 Built for Udupi district, Karnataka. Free and open-source data only.
 
+## Built during the hackathon
+
+The repository is older than the hackathon, and the commit history shows exactly what came before.
+
+| | When | What |
+|---|---|---|
+| **Before** | 31 Oct to 12 Nov 2026 (27 commits) | The first prototype: citizen and helper app screens, SOS beacon and live map, relief camps, report storage, a first incident review screen (SENA), Supabase setup, Vercel API. No agents. |
+| **During** | 18 to 23 Dec 2026 (72 commits, including merges) | Everything this README describes: the four agents (NIRIKSHA, TATPAR, RAKSHA, SANDESH), the orchestrator and executor with approval gates, transactional dispatch, incident consolidation and contradictions, clarification and check-in questions, quiet areas, earned autonomy, the Command Centre, the citizen app's offline queue, the 329 automated tests, the accuracy and busy-hour scale tests, and the demo. |
+
+**A note on migration file names.** Most files in `supabase/migrations` have dates such as
+`20270109...` in their names. Those are ordering numbers, not the day the file was written: each new
+migration had to sort after the last one. The 5 files named `202611...` belong to the prototype
+(November). The other 42 were all written between 18 and 23 December 2026, as their commit dates
+show. Applied migrations are never renamed, because the database records them
+by name.
+
 ## What it does
 
 | Problem in a real flood | What ABHEDYA does |
