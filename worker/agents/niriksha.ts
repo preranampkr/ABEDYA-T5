@@ -163,7 +163,7 @@ async function flagQuietArea(task: Parameters<Agent['handle']>[0], db: Parameter
   const ev = await db.rpc<QuietEvidence | null>('niriksha_quiet_area_evidence', { p_report_id: reportId, p_quiet_minutes: quietMinutes })
   if (!ev) return []
   const known = [
-    `${ev.reportCount} reports from ${ev.locality} between ${ev.firstReportAt.slice(11, 16)} and ${ev.lastReportAt.slice(11, 16)} UTC, then none for ${ev.quietMinutes} min`,
+    `${ev.reportCount} reports from ${ev.locality} ${ev.firstReportAt.slice(11, 16) === ev.lastReportAt.slice(11, 16) ? `at ${ev.lastReportAt.slice(11, 16)}` : `between ${ev.firstReportAt.slice(11, 16)} and ${ev.lastReportAt.slice(11, 16)}`} UTC, then none for ${ev.quietMinutes} min`,
     `still open: ${ev.incidentIds.join(', ')}`,
     ev.lastKnownTrapped ? `last known: ${ev.lastKnownTrapped} people trapped` : null,
     ev.risk ? `${ev.risk.level} environmental risk${ev.risk.distanceKm != null ? ` ${ev.risk.distanceKm} km away` : ' in the district'} (${ev.risk.kind === 'model_estimate' ? 'model estimate, not a measurement' : ev.risk.source})` : null,
