@@ -3,6 +3,7 @@ import { useOps } from '../OpsContext'
 import { ops } from '../data'
 import { dismissalLabel, inScope, latestRiskByDistrict } from '../model'
 import { CandidateComparison } from './IncidentAnalysis'
+import { QuietAreasPanel } from './QuietAreas'
 import { Age, DismissReportAction, Empty, Filter, IncidentLink, Panel, PriorityTag, ReasonAction, SimTag, useSection } from '../ui'
 
 const reasons = (value: unknown) => (Array.isArray(value) ? value.map(String).join(' · ') : '')
@@ -17,30 +18,12 @@ export default function NirikshaPage() {
   // Already filtered by dataset mode on the server (public.ops_reports_without_incident).
   const loose = snapshot.loose ?? []
   const dismissed = (snapshot.dismissals ?? []).slice(0, 10)
-  const queue = (snapshot.candidates ?? []).filter((c) => c.decision === 'pending' && inScope(simIncident.get(c.incident_id) ?? false, scope))
-  const consolidated = incidents.filter((i) => i.members.length > 1 && inScope(i.simulated, scope))
-  const recent = (snapshot.memberships ?? [])
-    .filter((m) => m.cause !== 'backfill' && inScope(simIncident.get(m.incident_id) ?? false, scope) && (cause === 'all' || m.cause === cause))
-    .sort((a, b) => b.linked_at.localeCompare(a.linked_at))
-    .slice(0, 30)
-  const observations = useSection('observations')
-  const risks = useSection('risks')
-  const obs = (observations.data ?? []).filter((o) => inScope(!!o.simulation_run_id, scope)).slice(0, 15)
-  const districtRisk = latestRiskByDistrict((risks.data ?? []).filter((r) => inScope(!!r.simulation_run_id, scope)))
-
-  return (
-    <div className="ops-page" data-agent="NIRIKSHA">
-      <header className="ops-page-head">
-        <div>
-          <p className="ops-eyebrow">NIRIKSHA · निरीक्षा</p>
-          <h1>Incident intelligence</h1>
-          <p>NIRIKSHA groups citizen reports into incidents. It links a report on its own only when the evidence is strong and unambiguous; anything weaker becomes a review below. It also records weather and field observations.</p>
-        </div>
-      </header>
-
-      <Panel title="Match reviews" subtitle="Possible duplicates waiting for a person. Merging moves the report into the other incident; nothing is deleted." loading={loading} error={errors.candidates ?? null} empty={queue.length === 0} emptyText="No match reviews are waiting.">
-        <div className="ops-stack">
-          {queue.map((c) => {
+  const pendingMatches = (snapshot.candidates ?? []).filter((c) => c.decision === 'pending' && inScope(simIncident.get(c.incident_id) ?? false, scope))
+  // Reviews ask the officer to decide; "possibly related" pairs are folded away so a busy hour does
+  // not bury the real decisions.
+  const queue = pendingMatches.filter((c) => c.band === 'review')
+  const related = pendingMatches.filter((c) => c.band !== 'review')
+  const matchCard = (c: (typeof pendingMatches)[number]) => {
             const report = reports.get(c.report_id)
             const target = incidents.find((i) => i.id === c.incident_id)
             return (
@@ -64,8 +47,41 @@ export default function NirikshaPage() {
                 </div>
               </article>
             )
-          })}
+  }
+  const consolidated = incidents.filter((i) => i.members.length > 1 && inScope(i.simulated, scope))
+  const recent = (snapshot.memberships ?? [])
+    .filter((m) => m.cause !== 'backfill' && inScope(simIncident.get(m.incident_id) ?? false, scope) && (cause === 'all' || m.cause === cause))
+    .sort((a, b) => b.linked_at.localeCompare(a.linked_at))
+    .slice(0, 30)
+  const observations = useSection('observations')
+  const risks = useSection('risks')
+  const obs = (observations.data ?? []).filter((o) => inScope(!!o.simulation_run_id, scope)).slice(0, 15)
+  const districtRisk = latestRiskByDistrict((risks.data ?? []).filter((r) => inScope(!!r.simulation_run_id, scope)))
+
+  return (
+    <div className="ops-page" data-agent="NIRIKSHA">
+      <header className="ops-page-head">
+        <div>
+          <p className="ops-eyebrow">NIRIKSHA · निरीक्षा</p>
+          <h1>Incident intelligence</h1>
+          <p>NIRIKSHA groups citizen reports into incidents. It links a report on its own only when the evidence is strong and unambiguous; anything weaker becomes a review below. It also records weather and field observations.</p>
         </div>
+      </header>
+
+      <div id="quiet"><QuietAreasPanel /></div>
+
+      <Panel title="Match reviews" subtitle="Possible duplicates waiting for a person. Merging moves the report into the other incident; nothing is deleted." loading={loading} error={errors.candidates ?? null} empty={pendingMatches.length === 0} emptyText="No match reviews are waiting.">
+        <div className="ops-stack">
+          {queue.length === 0 && <p className="ops-muted">No match reviews are waiting.</p>}
+          {queue.map(matchCard)}
+        </div>
+        {related.length > 0 && (
+          <details className="ops-details">
+            <summary>{related.length} possibly related, no decision needed</summary>
+            <p className="ops-muted">Weaker matches: a different problem type close by, or different names more than a kilometre apart. Shown in case you know otherwise; you can still merge one.</p>
+            <div className="ops-stack">{related.map(matchCard)}</div>
+          </details>
+        )}
       </Panel>
 
       <Panel title="Reports in no incident" subtitle="Open citizen reports NIRIKSHA has not placed in an incident yet. An administrator can dismiss one that needs no response; nothing is deleted." loading={loading} error={errors.loose ?? null}>

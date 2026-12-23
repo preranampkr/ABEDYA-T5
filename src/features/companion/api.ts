@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import type { RaceResponse, RaceTransport } from './raceCheck'
 import { CompanionError } from './errors'
 import type { CompanionSource } from './source'
+import { classify, type PreparedWrite, type SendOutcome } from './outbox'
 
 // Typed client for /api/companion. Every write sends an Idempotency-Key header; an
 // identical request keeps its key until it succeeds, so retries replay.
@@ -66,7 +67,9 @@ export interface MyReport {
   dismissal?: null | { category: string; message: string; at: string }
 }
 export type NotificationKind = 'report_received' | 'under_review' | 'team_assigned' | 'team_on_the_way'
-  | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message'
+  | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message' | 'clarification'
+/** A question NIRIKSHA asks about the citizen's own report when another report contradicts it. */
+export interface Clarification { id: number; kind?: 'contradiction' | 'checkin'; reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null; open: boolean }
 /** An in-app notification about the citizen's own report, recorded by the database when its status changed. */
 export interface CitizenNotification {
   id: number
@@ -79,6 +82,16 @@ export interface CitizenNotification {
   readAt: string | null
 }
 export interface NotificationFeed { unread: number; items: CitizenNotification[] }
+
+/** Read-only evidence for the assigned responder: what is verified, confirmed, disputed and unknown. */
+export interface IncidentEvidence {
+  reportId: string
+  incidentId: string | null
+  report: { category: string; urgency: string; summary: string; locality: string; district: string; peopleTrapped: number | null; injured: number | null; vulnerable: number | null; needs: string[]; verification: string; identityUnverified: boolean }
+  assessment: null | { priority: string; score: number; confidence: number; rules: string; assessedAt: string; reviewRequired: boolean; reviewReasons: string[]; factors: Array<{ label: string; points: number }> }
+  picture: null | { summary: string; reportCount: number; reporterCount: number; confirmed: string[]; conflicts: Array<{ severity: 'hard' | 'soft'; statement: string }>; unconfirmed: string[]; unknown: string[] }
+  checks: string[]
+}
 
 export interface Assignment {
   reportId: string
@@ -137,7 +150,7 @@ export const raceTransport: RaceTransport = (path, init) => send(path, init)
 const refusal = (res: RaceResponse) =>
   new CompanionError(String(res.body.error ?? `Request failed with HTTP ${res.status}`), res.status, (res.body.code as string) ?? null, res.body.details)
 
-type FieldUpdateInput = { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }
+export type FieldUpdateInput = { incidentId: string; expectedOrderId: string; status: FieldStatus | null; note?: string; rescuedCount?: number; supplies?: Partial<Record<SupplyItem, number>>; expectedSuppliesVersion?: number; datasetMode: DatasetMode }
 
 /**
  * The companion API as one session. `keyFor` supplies Idempotency-Keys: an identical
@@ -148,6 +161,20 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
     const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': keyFor(signature) }, body: JSON.stringify(body) }, getToken)
     if (res.status >= 400) throw refusal(res)
     return { ...(res.body as T), replayed: res.headers['idempotent-replayed'] === 'true' }
+  }
+  /** The request a write would make, with the key its first attempt uses, for the offline outbox. */
+  const prepare = (kind: PreparedWrite['kind'], payload: ReportDraft | FieldUpdateInput): PreparedWrite =>
+    kind === 'report'
+      ? { kind, body: { action: 'report', report: payload }, key: keyFor(JSON.stringify(['report', payload])) }
+      : { kind, body: { action: 'field_update', ...payload }, key: keyFor(JSON.stringify(['field', payload])) }
+  /** Sends a prepared write with its own key; never throws. */
+  const sendPrepared = async (p: PreparedWrite): Promise<SendOutcome> => {
+    try {
+      const res = await send('/api/companion', { method: 'POST', headers: { 'Idempotency-Key': p.key }, body: JSON.stringify(p.body) }, getToken)
+      return classify(res.status, res.body)
+    } catch (error) {
+      return { ok: false, retry: true, message: error instanceof Error ? error.message : 'No connection.' }
+    }
   }
   const view = async <T,>(name: string, params: Record<string, string | number | null | undefined> = {}): Promise<T> => {
     const q = new URLSearchParams({ view: name })
@@ -168,13 +195,22 @@ export function createCompanionClient(getToken: TokenGetter, keyFor: (signature:
       if (res.status >= 400) throw refusal(res)
       return (res.body as { result: { marked: number } }).result
     },
+    questions: async () => (await view<{ questions: Clarification[] }>('questions')).questions,
+    answerQuestion: async (id: number, answer: 'yes' | 'no' | 'unsure') => {
+      const res = await send('/api/companion', { method: 'POST', body: JSON.stringify({ action: 'answer', id, answer }) }, getToken)
+      if (res.status >= 400) throw refusal(res)
+      return (res.body as { result: { ok: boolean; code?: string; message?: string } }).result
+    },
     assignments: async (mode: DatasetMode) => (await view<{ assignments: Assignment[] }>('assignments', { mode })).assignments,
+    evidence: async (reportId: string, mode: DatasetMode) => (await view<{ evidence: IncidentEvidence }>('evidence', { reportId, mode })).evidence,
     openIncidents: async (mode: DatasetMode) => (await view<{ incidents: Assignment[] }>('open-incidents', { mode })).incidents,
     raceEnabled: async () => (await view<{ enabled: boolean }>('race')).enabled,
     submitReport: (report: ReportDraft) =>
       mutate<{ reportId: string; status: string; requestHash: string; identity?: 'unverified' | 'account' }>({ action: 'report', report }, JSON.stringify(['report', report])),
     claim: (reportId: string, datasetMode: DatasetMode) =>
       mutate<{ reportId: string; orderId: string; alreadyYours: boolean }>({ action: 'claim', reportId, datasetMode }, JSON.stringify(['claim', reportId, datasetMode])),
+    prepare,
+    sendPrepared,
     fieldUpdate: (u: FieldUpdateInput) =>
       mutate<{ order: { status: string }; unitStatus: string; supplies: { items: Record<string, number>; version: number } | null; fieldReportId: number }>(
         { action: 'field_update', ...u }, JSON.stringify(['field', u])),
@@ -196,11 +232,16 @@ export function sourceFrom(client: CompanionClient, pollMs = 20_000): CompanionS
     myReports: client.myReports,
     notifications: client.notifications,
     markNotificationsRead: client.markNotificationsRead,
+    questions: client.questions,
+    answerQuestion: client.answerQuestion,
     assignments: client.assignments,
     openIncidents: client.openIncidents,
+    evidence: client.evidence,
     submitReport: client.submitReport,
     claim: client.claim,
     fieldUpdate: client.fieldUpdate,
+    prepare: client.prepare,
+    sendPrepared: client.sendPrepared,
   }
 }
 

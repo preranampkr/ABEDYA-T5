@@ -5,10 +5,11 @@ import { useOps } from '../OpsContext'
 import OpsMap from '../OpsMap'
 import { ops } from '../data'
 import {
-  ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, type IncidentMember, type IncidentView, type OrderRow, type Priority,
+  ageLabel, dismissalLabel, messageDelivery, PRIORITY_RANK, reportedFigure, type IncidentMember, type IncidentView, type OrderRow, type Priority,
 } from '../model'
-import { CandidateComparison, ConflictPanel, IncidentTimeline } from './IncidentAnalysis'
+import { CandidateComparison, ConflictPanel, IncidentTimeline, WorkflowStrip } from './IncidentAnalysis'
 import { useIncidentHistory } from './useIncidentHistory'
+import { DecisionTrace } from './DecisionTrace'
 import { ActionStatusTag, Age, DecisionCard, DismissReportAction, Empty, IncidentLink, Notice, Panel, PriorityTag, ReasonAction, SimTag, StatusTag, useIdempotencyKeys } from '../ui'
 
 const PRIORITIES: Priority[] = ['critical', 'high', 'medium', 'low']
@@ -38,6 +39,7 @@ export default function IncidentWorkspace() {
     <div className="ops-page">
       <BackLink />
       <IncidentHero incident={incident} />
+      <WorkflowStrip incident={incident} history={history.history} />
       {incident.simulated && <Notice tone="warn">Simulated incident. It is not a real emergency and is kept separate from real records.</Notice>}
       {mergedInto && <Notice tone="warn">This incident was merged into <IncidentLink id={mergedInto} />. Its history is kept here.</Notice>}
       {incident.row.primary_review_reason && <Notice tone="warn">Primary report needs review: {incident.row.primary_review_reason}</Notice>}
@@ -48,6 +50,8 @@ export default function IncidentWorkspace() {
         </Panel>
       )}
 
+      <DecisionTrace incident={incident} history={history.history} />
+
       <div className="ops-grid ops-grid-2">
         <ReportsPanel incident={incident} />
         <Panel title="Location">
@@ -55,7 +59,7 @@ export default function IncidentWorkspace() {
         </Panel>
       </div>
 
-      <ConflictPanel picture={history.history?.picture ?? null} loading={history.loading} error={history.error} />
+      <ConflictPanel incidentId={incident.id} picture={history.history?.picture ?? null} loading={history.loading} error={history.error} />
 
       <div className="ops-grid ops-grid-2">
         <NirikshaPanel incident={incident} />
@@ -219,12 +223,13 @@ function TatparPanel({ incident }: { incident: IncidentView }) {
                 {m.report?.priorityOverride && <span className="ops-tag ops-phase-needs_decision">override: {m.report.priorityOverride.priority}</span>}
               </header>
               {m.report?.priorityOverride && <p className="ops-muted">Override by {m.report.priorityOverride.by}: {m.report.priorityOverride.reason}</p>}
+              {live?.reviewRequired && <Notice tone="warn"><strong>TATPAR asks a person to check this assessment:</strong> {(live.reviewReasons ?? []).join(' · ')}</Notice>}
               {live && (
                 <details>
                   <summary>Assessment factors ({live.factors.length}){live.unknownFactors?.length ? `, ${live.unknownFactors.length} unknown` : ''}</summary>
                   <ul className="ops-factors">
-                    {live.factors.map((f) => <li key={f.key}><span className="ops-points">+{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
-                    {(live.unknownFactors ?? []).map((f) => <li key={f.key} className="ops-muted">? {f.label}</li>)}
+                    {live.factors.map((f, i) => <li key={f.key ?? `${f.label}-${i}`}><span className="ops-points">{f.points >= 0 ? '+' : ''}{f.points}</span> <strong>{f.label}</strong><br /><span className="ops-muted">{f.explanation}</span></li>)}
+                    {(live.unknownFactors ?? []).map((f, i) => <li key={f.key ?? `${f.label}-${i}`} className="ops-muted">? {f.label}</li>)}
                   </ul>
                   <p className="ops-muted">Factors as calculated now; the recorded assessment above is what the agents used.</p>
                 </details>
@@ -267,6 +272,7 @@ function OrderCard({ order, incidentPriority }: { order: OrderRow; incidentPrior
       {below && <Notice tone="warn">The incident is now {incidentPriority}; this order was planned at {order.priority}. RAKSHA raises this for a person to review; the order is never changed automatically.</Notice>}
       <p>{order.mission_brief}</p>
       {order.reassignment_reason && <p className="ops-muted">Reassigned: {order.reassignment_reason}</p>}
+      {order.cancelled_at && <Notice tone="warn">Cancelled by {order.cancelled_by_label} <Age at={order.cancelled_at} />: {order.cancellation_reason}. The unit was released and the report returned to review.</Notice>}
       {order.field_logs?.length > 0 && (
         <details>
           <summary>Field log ({order.field_logs.length})</summary>
@@ -333,10 +339,39 @@ function RakshaPanel({ incident }: { incident: IncidentView }) {
               </label>
             </ReasonAction>
           )}
+          <h3 className="ops-h3">Cancel dispatch</h3>
+          <ReasonAction label="Cancel dispatch" tone="danger" placeholder="Why is this dispatch being stood down? (recorded; at least 10 characters)" confirmLabel="Cancel this dispatch"
+            warning={<>The team is stood down and {incident.activeOrder.unit_name} becomes available. The report goes back to review so it can be dispatched again. The citizen is told the team was stood down, not your reason.</>}
+            onSubmit={(reason) => run('cancel', () => ops.cancelDispatch(incident.activeOrder!.incident_id, incident.activeOrder!.id, reason,
+              { idempotencyKey: keyFor(`cancel:${incident.activeOrder!.id}:${reason.trim()}`), datasetMode: mode }))} />
           {role === 'helper' && <p className="ops-muted">Stage updates and field logs: <Link className="ops-link" to="/helper/sena">RAKSHA field console</Link>.</p>}
         </>
       )}
       {blocker && !incident.activeOrder && <p className="ops-muted">{blocker}</p>}
+      {!incident.activeOrder && (() => {
+        const noUnit = incident.actions.filter((a) => a.action_type === 'raksha.no_suitable_unit').sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+        if (!noUnit) return null
+        const args = (noUnit.args ?? {}) as { requiredCapabilities?: string[]; considered?: Array<{ id: string; name: string; distanceKm: number | null; reasons: string[] }>; nextSteps?: string[] }
+        return (
+          <section className="ops-stack">
+            <Notice tone="warn"><strong>No suitable unit is free.</strong> RAKSHA found no available unit with {(args.requiredCapabilities ?? []).join(', ') || 'the needed capabilities'}. Nothing was dispatched; the citizen was told no team is assigned yet.</Notice>
+            {(args.nextSteps ?? []).length > 0 && (
+              <>
+                <h3 className="ops-h3">Next steps</h3>
+                <ol className="ops-list ops-list-compact">{args.nextSteps!.map((s) => <li key={s}>{s}</li>)}</ol>
+              </>
+            )}
+            {(args.considered ?? []).length > 0 && (
+              <details>
+                <summary>Units considered ({args.considered!.length}) and why each was not suitable</summary>
+                <ul className="ops-list ops-list-compact">
+                  {args.considered!.map((u) => <li key={u.id}><strong>{u.name}</strong>{u.distanceKm !== null ? ` · ${u.distanceKm} km straight-line` : ''}: {u.reasons.join('; ') || 'suitable'}</li>)}
+                </ul>
+              </details>
+            )}
+          </section>
+        )
+      })()}
     </Panel>
   )
 }
@@ -377,12 +412,12 @@ function SandeshPanel({ incident }: { incident: IncidentView }) {
 
 /** What happened, where, and the few figures a responder needs first. Every value comes from the incident's reports. */
 function IncidentHero({ incident }: { incident: IncidentView }) {
-  const sum = (key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople') => {
-    const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
-    return values.length ? values.reduce((a, b) => a + b, 0) : null
-  }
+  const sum = (key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople') => reportedFigure(incident, key)
   const place = [incident.location?.label, incident.location?.district].filter(Boolean).join(', ') || 'Location unknown'
+  // TATPAR's recorded assessment first; the live recalculation only when none is recorded yet.
+  const recorded = incident.primary?.analysis ?? null
   const analysis = incident.primary?.report?.analysis
+  const score = recorded ? recorded.score : analysis ? analysis.score : null
   return (
     <div className="ops-spot ops-plain-card">
       <header className="ops-hero">
@@ -401,7 +436,7 @@ function IncidentHero({ incident }: { incident: IncidentView }) {
         <dl className="ops-hero-figures">
           <div><dt>Reported affected</dt><dd>{sum('peopleAffected') ?? '—'}</dd></div>
           <div><dt>Reported trapped</dt><dd className={sum('peopleTrapped') ? 'is-bad' : ''}>{sum('peopleTrapped') ?? '—'}</dd></div>
-          <div><dt>TATPAR score</dt><dd>{analysis ? analysis.score : '—'}</dd></div>
+          <div><dt>TATPAR score</dt><dd title={recorded ? 'Recorded by TATPAR' : analysis ? 'Calculated now; not yet recorded' : undefined}>{score ?? '—'}</dd></div>
           <div><dt>Unit</dt><dd className="ops-hero-unit">{incident.activeOrder ? incident.activeOrder.unit_name : 'None assigned'}</dd></div>
         </dl>
       </header>

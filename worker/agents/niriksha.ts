@@ -1,5 +1,7 @@
+import { embeddingsClientFromEnv, semanticEvidence } from '../semantic/embeddings.ts'
 import type { RiskLevel } from '../../packages/contracts/index.ts'
-import type { Agent } from './types.ts'
+import { describeEnvironment, NIRIKSHA_ENV_ALGORITHM, scoreEnvironment, type EnvKind } from '../../packages/environment/index.ts'
+import { describeAccess, loadEnvironment, loadIncident, type Agent, type QuietEvidence } from './types.ts'
 
 export const NIRIKSHA_ALGORITHM = 'niriksha-thresholds-1'
 
@@ -101,12 +103,28 @@ async function consolidate(task: Parameters<Agent['handle']>[0], db: Parameters<
             ? ` Conflicting details: ${match.candidates.flatMap((c) => c.conflicts ?? []).map((x) => x.statement).join('; ')}.`
             : '')
         : 'No matching open incident; opening a new incident.'
+  // Optional local similarity model: advisory evidence only, never part of the decision.
+  const candidateIds = [...new Set(match.candidates.map((c) => c.matchedReportId).filter(Boolean))]
+  let semantic: Awaited<ReturnType<typeof semanticEvidence>> = { available: false, reason: 'no candidate reports to compare' }
+  if (candidateIds.length) {
+    const texts = (await db.rpc<Array<{ id: string; text: string }>>('agent_report_texts', { p_ids: [reportId, ...candidateIds] })) ?? []
+    const own = texts.find((x) => x.id === reportId)?.text ?? ''
+    semantic = await semanticEvidence(embeddingsClientFromEnv(), own, texts.filter((x) => x.id !== reportId).map((x) => ({ reportId: x.id, text: x.text })))
+  }
+  const semanticNote = !candidateIds.length ? ''
+    : semantic.available
+      ? ` Semantic similarity (advisory, local model ${semantic.model}): ${(semantic.similarities ?? []).map((x) => `${x.reportId} ${x.cosine}`).join(', ')}.`
+      : ` Semantic model not used (${semantic.reason}); rules only.`
+  // Environmental context: corroborating evidence for the reviewer only. It never decides a link,
+  // never opens an incident and never changes the report.
+  const env = describeEnvironment(await loadEnvironment(db, (await loadIncident(db, reportId))?.report))
+  const envNote = env.lines.length ? ` Environment (context only): ${env.lines.join(' ')}` : ''
   return [
     {
       actionType: 'niriksha.consolidate_report' as const,
       targetId: reportId,
-      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates },
-      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}`,
+      args: { reportId, decision, incidentId: decision === 'link' ? match.incidentId : null, score: match.score, candidates: match.candidates, semantic, environment: env },
+      rationale: `${context.category} report in ${context.locality}, ${context.district}. ${summary}${semanticNote}${envNote}`,
       // One plan per attempt: a stale plan fails and the retry decides again.
       idempotencyKey: `niriksha.consolidate:${reportId}:${task.event.id}:${task.attempt}`,
     },
@@ -134,18 +152,62 @@ async function reviewPrimary(task: Parameters<Agent['handle']>[0], db: Parameter
   ]
 }
 
+/**
+ * Quiet areas: an area that was reporting went silent while conditions or access got worse. The
+ * database decides whether the evidence holds (and decides again when the action runs); NIRIKSHA
+ * explains it. Information for a person: never treated as proof of danger or of safety.
+ */
+async function flagQuietArea(task: Parameters<Agent['handle']>[0], db: Parameters<Agent['handle']>[1]['db']) {
+  const reportId = String(task.event.payload.reportId ?? task.event.aggregateId)
+  const quietMinutes = Number(task.event.payload.quietMinutes ?? 60)
+  const ev = await db.rpc<QuietEvidence | null>('niriksha_quiet_area_evidence', { p_report_id: reportId, p_quiet_minutes: quietMinutes })
+  if (!ev) return []
+  const known = [
+    `${ev.reportCount} reports from ${ev.locality} ${ev.firstReportAt.slice(11, 16) === ev.lastReportAt.slice(11, 16) ? `at ${ev.lastReportAt.slice(11, 16)}` : `between ${ev.firstReportAt.slice(11, 16)} and ${ev.lastReportAt.slice(11, 16)}`} UTC, then none for ${ev.quietMinutes} min`,
+    `still open: ${ev.incidentIds.join(', ')}`,
+    ev.lastKnownTrapped ? `last known: ${ev.lastKnownTrapped} people trapped` : null,
+    ev.risk ? `${ev.risk.level} environmental risk${ev.risk.distanceKm != null ? ` ${ev.risk.distanceKm} km away` : ' in the district'} (${ev.risk.kind === 'model_estimate' ? 'model estimate, not a measurement' : ev.risk.source})` : null,
+    ...describeAccess(ev.access),
+  ].filter(Boolean)
+  return [{
+    actionType: 'niriksha.flag_quiet_area' as const,
+    targetId: reportId,
+    args: { evidence: ev, quietMinutes },
+    rationale: `${ev.locality}, ${ev.district} went quiet. Known: ${known.join('; ')}. Not known: ${ev.unknown.join('; ')}. ` +
+      `This is an information gap, not a confirmed emergency. Clears when: ${ev.clearsWhen.join('; ')}.`,
+    idempotencyKey: `niriksha.flag_quiet:${reportId}`,
+  }]
+}
+
 export const niriksha: Agent = {
   name: 'NIRIKSHA',
   async handle(task, { db }) {
     if (task.event.type === 'incident.reported') return consolidate(task, db)
     if (task.event.type === 'incident.primary_review_needed') return reviewPrimary(task, db)
+    if (task.event.type === 'area.quiet_detected') return flagQuietArea(task, db)
     if (task.event.type !== 'observation.recorded') return []
     const observationId = String(task.event.payload.observationId ?? task.event.aggregateId)
-    const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics } | null>(
+    const observation = await db.rpc<{ id: string; district: string; metrics: ObservationMetrics; kind?: EnvKind | null; source?: string; sourceTime?: string | null } | null>(
       'agent_observation_context',
       { p_observation_id: observationId },
     )
     if (!observation) return []
+    if (observation.kind) {
+      // New feeds: forecasts and satellite passes are context, never a risk record. Model estimates
+      // give a rainfall indicator (capped at moderate); only fresh data, and only when there is a signal.
+      if (observation.kind !== 'model_estimate' && observation.kind !== 'observed') return []
+      if (!observation.sourceTime || Date.now() - Date.parse(observation.sourceTime) > 150 * 60_000) return []
+      const env = scoreEnvironment(observation.metrics as Record<string, unknown>, observation.kind)
+      if (env.score === 0) return []
+      const { basis, ...risk } = env
+      return [{
+        actionType: 'niriksha.record_risk',
+        targetId: observation.id,
+        args: { observationId: observation.id, ...risk, algorithmVersion: NIRIKSHA_ENV_ALGORITHM, kind: observation.kind, basis },
+        rationale: `${observation.district} (${observation.source}): ${risk.level} rainfall indicator (score ${risk.score}), ${basis}. ${risk.reasons.join('; ')}. Not evidence of flooding.`,
+        idempotencyKey: `niriksha.risk:${observation.id}`,
+      }]
+    }
     const risk = scoreRisk(observation.metrics)
     return [
       {

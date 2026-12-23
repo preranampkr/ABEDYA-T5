@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { actionStatus, AGENT_ORDER, eventTitle, incidentOfReport, inScope, isPendingDecision, summariseAgents, type PolicyRow } from '../model'
+import { actionStatus, AGENT_ORDER, AUTONOMY_RULES, earnedAutonomy, eventTitle, incidentOfReport, inScope, isPendingDecision, summariseAgents, type DecidedAction, type PolicyRow } from '../model'
 import { ActionStatusTag, Age, DecisionCard, Filter, Kpi, Notice, Panel, ReasonAction, SimTag } from '../ui'
 
 const MODES = ['shadow', 'supervised', 'automatic', 'escalation'] as const
@@ -77,6 +77,8 @@ export default function OrchestratorPage() {
         </div>
       </Panel>
 
+      <EarnedAutonomy />
+
       <Panel title="Execution policies" subtitle={<>{Object.values(MODE_HELP).join(' ')} The global cap limits every policy.</>} loading={loading} error={errors.policies ?? null}>
         <table className="ops-table">
           <thead><tr><th>Action</th><th>Agent</th><th>Real records</th><th>Simulated</th><th>Approver</th><th>Consequential</th>{isAdmin && <th />}</tr></thead>
@@ -131,6 +133,49 @@ export default function OrchestratorPage() {
         </table>
       </Panel>
     </div>
+  )
+}
+
+const ADVICE_TAG: Record<string, { label: string; tone: string }> = {
+  by_design: { label: 'Stays with a person', tone: '' },
+  earned: { label: 'Earned: may step up', tone: 'ops-tag-ok' },
+  lost: { label: 'Consider stricter', tone: 'ops-tag-bad' },
+  keep: { label: 'Keep as is', tone: '' },
+  too_few: { label: 'Too few decisions', tone: '' },
+}
+
+/** How often people agreed with each kind of proposal, and whether that suggests a policy change. Advice only. */
+function EarnedAutonomy() {
+  const { snapshot } = useOps()
+  const [decided, setDecided] = useState<DecidedAction[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    ops.decidedActions().then((d) => { if (live) setDecided(d) }).catch((e) => { if (live) setError(e instanceof Error ? e.message : 'Could not load decisions') })
+    return () => { live = false }
+  }, [])
+  const rows = decided && snapshot.policies ? earnedAutonomy(decided, snapshot.reports ?? [], snapshot.policies)
+    .sort((a, b) => AGENT_ORDER.indexOf(a.agent as never) - AGENT_ORDER.indexOf(b.agent as never) || b.decisions - a.decisions) : null
+  return (
+    <Panel title="Earned autonomy" loading={rows === null && !error} error={error}
+      subtitle={`Autonomy is earned from a track record, and a person grants it. For each kind of proposal: how often people agreed. A step towards more independence is suggested after ${AUTONOMY_RULES.minToEarn} decisions with ${AUTONOMY_RULES.earnAt * 100}% agreement; a stricter mode below ${AUTONOMY_RULES.loseBelow * 100}% after ${AUTONOMY_RULES.minToLose}. Live work and drills count; staging test records do not. Nothing here changes a policy.`}>
+      <div style={{ overflowX: 'auto' }}><table className="ops-table">
+        <thead><tr><th>Action</th><th>Mode now</th><th>Agreed</th><th>Rejected</th><th>Agreement</th><th>Advice</th><th>Why</th></tr></thead>
+        <tbody>
+          {(rows ?? []).map((r) => (
+            <tr key={r.actionType}>
+              <td><code>{r.actionType}</code></td>
+              <td>{r.mode}</td>
+              <td>{r.approved}</td>
+              <td>{r.rejected}</td>
+              <td>{r.agreement === null ? '—' : `${Math.round(r.agreement * 100)}%`}</td>
+              <td><span className={`ops-tag ${ADVICE_TAG[r.advice].tone}`}>{ADVICE_TAG[r.advice].label}{r.suggestedMode ? `: ${r.suggestedMode}` : ''}</span></td>
+              <td className="ops-muted" style={{ whiteSpace: 'normal', minWidth: '18rem' }}>{r.explanation}{r.refusedAtFinalCheck ? ` ${r.refusedAtFinalCheck} approved ${r.refusedAtFinalCheck === 1 ? 'proposal was' : 'proposals were'} then refused by the final safety check.` : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </Panel>
   )
 }
 

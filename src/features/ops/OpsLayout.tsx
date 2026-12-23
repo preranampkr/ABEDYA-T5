@@ -1,17 +1,28 @@
 import { Suspense, useState } from 'react'
+import '@fontsource/syne/600.css'
+import '@fontsource/syne/700.css'
+import '@fontsource/commissioner/400.css'
+import '@fontsource/commissioner/500.css'
+import '@fontsource/commissioner/600.css'
+import '@fontsource/reddit-mono/400.css'
+import '@fontsource/reddit-mono/500.css'
+import '@fontsource/reddit-mono/600.css'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, Radio, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
+import { Activity, Bot, Brain, Eye, LayoutDashboard, LogOut, Maximize2, Menu, Minimize2, PanelLeftClose, PanelLeftOpen, Network, Radio, FlaskConical, CloudRain, RefreshCw, ShieldCheck, Users, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthContext'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { OpsProvider, useOps } from './OpsContext'
-import { ageLabel, freshness, isPendingDecision, type DatasetMode } from './model'
+import { ageLabel, freshness, inScope, isPendingDecision, reportsToMatch, scopeOf, type DatasetMode } from './model'
 import './ops.css'
 
 const NAV = [
   { to: '/ops', label: 'Command Centre', icon: LayoutDashboard, end: true },
   { to: '/ops/niriksha', label: 'NIRIKSHA', sub: 'Incoming reports', icon: Eye },
+  { to: '/ops/environment', label: 'ENVIRONMENT', sub: 'Rain, rivers, satellites', icon: CloudRain },
   { to: '/ops/tatpar', label: 'TATPAR', sub: 'Incident severity', icon: Brain },
   { to: '/ops/raksha', label: 'RAKSHA', sub: 'Rescue resources', icon: Users },
+  { to: '/ops/coordination', label: 'COORDINATION', sub: 'Coverage and competing demand', icon: Network },
+  { to: '/ops/whatif', label: 'WHAT-IF', sub: 'Test a change on a copy', icon: FlaskConical },
   { to: '/ops/orchestrator', label: 'ORCHESTRATOR', sub: 'Automation and approvals', icon: Bot },
   // Demoted: SANDESH records drafts only until a real delivery transport exists.
   { to: '/ops/sandesh', label: 'SANDESH', sub: 'Citizen messages · in-app only', icon: Radio },
@@ -75,12 +86,21 @@ function ScopeSwitch() {
 }
 
 function Shell() {
-  const { role, snapshot, mode, fatalError, refresh } = useOps()
+  const { incidents, role, snapshot, mode, fatalError, refresh } = useOps()
   const { signOut, profile } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
-  const decisions = (snapshot.actions ?? []).filter(isPendingDecision).length
+  // Icon rail: the Command Centre starts with it so the workspace gets the full width; the choice is remembered.
+  const [railPref, setRailPref] = useState<string | null>(() => { try { return localStorage.getItem('abhedya.ops.rail') } catch { return null } })
+  const rail = railPref === null ? location.pathname === '/ops' : railPref === '1'
+  const toggleRail = () => {
+    const next = rail ? '0' : '1'
+    setRailPref(next)
+    try { localStorage.setItem('abhedya.ops.rail', next) } catch { /* private mode: not remembered */ }
+  }
+  const decisions = (snapshot.actions ?? []).filter((a) => isPendingDecision(a) && inScope(!!a.simulation_run_id, scopeOf(mode))).length
+  const matches = reportsToMatch(incidents, scopeOf(mode)).length
   const query = mode === 'live_demo' ? '' : `?mode=${mode}`
   // Kiosk: ?kiosk=1 hides navigation for a wall display and asks for browser fullscreen.
   const kiosk = new URLSearchParams(location.search).get('kiosk') === '1'
@@ -94,7 +114,7 @@ function Shell() {
   const items = role === 'admin' ? [...NAV, { to: '/ops/admin', label: 'ADMINISTRATION', sub: 'Access and audit', icon: ShieldCheck }] : NAV
 
   return (
-    <div className={`ops-app ${kiosk ? 'is-kiosk' : ''}`}>
+    <div className={`ops-app ${kiosk ? 'is-kiosk' : ''} ${rail ? 'is-rail' : ''}`}>
       {kiosk && <button type="button" className="ops-btn ops-btn-neutral ops-kiosk-exit" onClick={() => setKiosk(false)}><Minimize2 size={15} aria-hidden="true" /> Exit wall display</button>}
       <aside className={`ops-sidebar ${open ? 'is-open' : ''}`} aria-label="Operations navigation">
         <div className="ops-sidebar-head">
@@ -103,15 +123,19 @@ function Shell() {
             <span className="ops-wordmark"><strong>ABHEDYA</strong><small lang="hi">अभेद्य · operations</small></span>
           </Link>
           <button type="button" className="ops-icon-btn ops-only-mobile" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={16} /></button>
+          <button type="button" className="ops-icon-btn ops-rail-toggle" onClick={toggleRail} aria-pressed={rail} aria-label={rail ? 'Expand navigation' : 'Collapse navigation to icons'} title={rail ? 'Expand navigation' : 'Collapse navigation'}>
+            {rail ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
         <p className="ops-sidebar-role">{role === 'admin' ? 'Administrator' : 'Responder'} · {profile?.display_name}</p>
         <nav>
           {items.map((item) => {
             const Icon = item.icon
             return (
-              <NavLink key={item.to} data-agent={item.label} to={`${item.to}${query}`} end={item.end} className={({ isActive }) => `ops-nav ${isActive ? 'is-active' : ''}`} onClick={() => setOpen(false)}>
+              <NavLink key={item.to} data-agent={item.label} to={`${item.to}${query}`} end={item.end} title={rail ? item.label : undefined} className={({ isActive }) => `ops-nav ${isActive ? 'is-active' : ''}`} onClick={() => setOpen(false)}>
                 <Icon size={16} aria-hidden="true" />
                 <span><strong>{item.label}</strong>{item.sub && <small>{item.sub}</small>}</span>
+                {item.to === '/ops/niriksha' && matches > 0 && <em className="ops-nav-badge" aria-label={`${matches} possible duplicates to review`}>{matches}</em>}
                 {item.to === '/ops/orchestrator' && decisions > 0 && <em className="ops-nav-badge" aria-label={`${decisions} pending decisions`}>{decisions}</em>}
               </NavLink>
             )
@@ -158,17 +182,14 @@ export default function OpsLayout() {
   )
 }
 
-/** The orchestration chamber as a static emblem: a core conducting four agents. */
+/** ABHEDYA emblem: a framed core with four bearings, one per agent. Monochrome. */
 function ChamberMark() {
   return (
     <svg className="ops-chamber-mark" viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="1" y="1" width="30" height="30" rx="8" fill="rgba(255,255,255,.06)" stroke="rgba(220,255,236,.25)" />
-      <path d="M16 16 L7 8 M16 16 L25 8 M16 16 L25 24 M16 16 L7 24" stroke="rgba(220,255,236,.35)" strokeWidth="1" />
-      <circle cx="16" cy="16" r="4.5" fill="#8ee6b9" />
-      <circle cx="7" cy="8" r="2.2" fill="#7bd0ff" />
-      <circle cx="25" cy="8" r="2.2" fill="#c4b5fd" />
-      <circle cx="25" cy="24" r="2.2" fill="#6ee7b7" />
-      <circle cx="7" cy="24" r="2.2" fill="#f9a8d4" />
+      <rect x="1.5" y="1.5" width="29" height="29" fill="none" stroke="#eae8e1" strokeWidth="1.25" />
+      <path d="M16 6 L26 16 L16 26 L6 16 Z" fill="none" stroke="#eae8e1" strokeWidth="1.4" />
+      <path d="M16 1.5V5M16 27v3.5M1.5 16H5M27 16h3.5" stroke="#eae8e1" strokeWidth="1.25" />
+      <rect x="13.5" y="13.5" width="5" height="5" fill="#eae8e1" />
     </svg>
   )
 }

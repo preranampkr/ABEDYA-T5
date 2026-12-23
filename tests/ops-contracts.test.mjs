@@ -192,7 +192,7 @@ test('fresh heartbeats report the configured mode; stale and dead ones never cla
   assert.equal(h.automationLive, true)
   assert.ok(h.agents.every((a) => a.state === 'healthy'))
 
-  await beat(90, ['SANDESH'])
+  await beat(150, ['SANDESH'])
   h = await health()
   assert.equal(h.effectiveMode, 'degraded')
   assert.equal(h.automationLive, false)
@@ -205,7 +205,7 @@ test('fresh heartbeats report the configured mode; stale and dead ones never cla
   assert.equal(h.automationLive, false)
   assert.ok(h.agents.every((a) => a.state === 'dead'))
   assert.match(h.reason, /No worker heartbeat for 300 min/)
-  assert.deepEqual(h.ttl, { healthySeconds: 30, deadSeconds: 120 })
+  assert.deepEqual(h.ttl, { healthySeconds: 90, deadSeconds: 300 })
 
   const { error } = await t.rpc(victim, 'ops_system_health', {})
   assert.match(error?.message ?? '', /responder access/)

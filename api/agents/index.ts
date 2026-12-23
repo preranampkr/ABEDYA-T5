@@ -163,6 +163,30 @@ async function handlePost(ctx: AuthenticatedContext, req: IncomingMessage, res: 
       }
       return
     }
+    case 'whatif_start':
+    case 'whatif_end': {
+      // What-if runs copy the live picture into a simulation run; administrators only. The
+      // database functions check the role again and refuse anything that is not live or not a
+      // what-if run. Agents react only when the worker runs.
+      if (ctx.role !== 'admin') {
+        sendJson(res, 403, { error: 'Only administrators can start or end a what-if run.', code: 'forbidden' })
+        return
+      }
+      const { data, error } = body.operation === 'whatif_start'
+        ? await ctx.adminDb.rpc('sim_whatif_start', {
+          p_kind: body.kind, p_started_by: ctx.userId,
+          p_params: body.params && typeof body.params === 'object' ? body.params : {},
+        })
+        : await ctx.adminDb.rpc('sim_whatif_end', { p_run_id: body.runId, p_ended_by: ctx.userId })
+      if (error) {
+        const known = error.code === '22023' || error.code === 'AB410' || error.code === '42501'
+        sendJson(res, known ? (error.code === '42501' ? 403 : 409) : 500,
+          { error: known ? error.message : 'The what-if run could not be changed.', code: known ? 'whatif_refused' : 'whatif_failed' })
+        return
+      }
+      sendJson(res, 200, { ...(data as Record<string, unknown>), simulated: true })
+      return
+    }
     default:
       sendJson(res, 400, { error: 'Unknown operation.', code: 'invalid_input' })
   }

@@ -33,6 +33,7 @@ const OpsContext = createContext<OpsState | null>(null)
 export function OpsProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth()
   const [result, setResult] = useState<LoadResult>({ snapshot: EMPTY_SNAPSHOT, errors: {} })
+  const resultMode = useRef<string | null>(null)
   const [loadedAt, setLoadedAt] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [fatalError, setFatalError] = useState<string | null>(null)
@@ -61,9 +62,20 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     inFlight.current = true
     setLoading(true)
     try {
-      const next = await loadSnapshot(modeRef.current)
-      setResult(next)
-      setLoadedAt(Date.now())
+      const loadedMode = modeRef.current
+      const next = await loadSnapshot(loadedMode)
+      const failed = Object.keys(next.errors) as Array<keyof Snapshot>
+      // A failed section keeps its last good data from the same dataset, so going offline shows the
+      // last known picture (marked stale by its age) instead of emptying the workspace.
+      setResult((prev) => {
+        if (failed.length === 0 || resultMode.current !== loadedMode) return next
+        const snapshot = { ...next.snapshot }
+        for (const key of failed) (snapshot as Record<string, unknown>)[key] = prev.snapshot[key]
+        return { snapshot, errors: next.errors }
+      })
+      resultMode.current = loadedMode
+      // The age only resets when something actually arrived.
+      if (failed.length < Object.keys(next.snapshot).length) setLoadedAt(Date.now())
       setFatalError(null)
     } catch (error) {
       setFatalError(error instanceof Error ? error.message : 'The workspace could not be loaded.')

@@ -1,5 +1,6 @@
 import type { ProposedAction } from '../../packages/contracts/index.ts'
-import { loadIncident, type Agent } from './types.ts'
+import { describeEnvironment } from '../../packages/environment/index.ts'
+import { loadEnvironment, loadIncident, loadQuietArea, type Agent, type QuietEvidence } from './types.ts'
 
 /**
  * TATPAR: when NIRIKSHA has placed a report in an incident, has the
@@ -23,6 +24,19 @@ interface PriorityPreview {
 export const tatpar: Agent = {
   name: 'TATPAR',
   async handle(task, { db }) {
+    if (task.event.type === 'area.quiet') {
+      const area = await loadQuietArea(db, task.event.payload.quietAreaId)
+      if (!area || area.status === 'closed') return []
+      const { significance, reasons } = quietSignificance(area.evidence)
+      return [{
+        actionType: 'tatpar.assess_quiet_area',
+        targetId: area.latestReportId,
+        args: { quietAreaId: area.id, significance, reasons },
+        rationale: `Information gap in ${area.locality}: ${significance} significance. ${reasons.join('; ')}. ` +
+          'Not a confirmed emergency: it says how much it matters to find out, not that people are in danger.',
+        idempotencyKey: `tatpar.quiet:${area.id}`,
+      }]
+    }
     const reportId = String(
       task.event.type === 'incident.primary_changed' ? task.event.payload.newReportId : task.event.payload.reportId ?? task.event.aggregateId,
     )
@@ -58,12 +72,15 @@ export const tatpar: Agent = {
     // incident.reported is routed to NIRIKSHA from Phase 2 on. A TATPAR task queued for it before
     // the migration is handled like incident.consolidated, so its report is still assessed.
     if (task.event.type === 'incident.consolidated' || task.event.type === 'incident.reported') {
+      // Environmental context is explained to the reviewer, kind by kind; it does not change the score.
+      const env = describeEnvironment(await loadEnvironment(db, incident.report))
       const consolidated: ProposedAction[] = [
         {
           actionType: 'tatpar.assess_incident',
           targetId: reportId,
-          args: { reportId },
-          rationale: `New ${incident.report.category} report in ${incident.report.locality}, ${incident.report.district}; computing authoritative priority.`,
+          args: { reportId, environment: env },
+          rationale: `New ${incident.report.category} report in ${incident.report.locality}, ${incident.report.district}; computing authoritative priority.` +
+            (env.lines.length ? ` Environment: ${env.lines.join(' ')} ${env.note}` : ''),
           idempotencyKey: `tatpar.assess:${reportId}:${task.event.id}`,
         },
       ]
@@ -71,6 +88,25 @@ export const tatpar: Agent = {
       // no new incident.assessed event when its assessment is unchanged, so verify it now.
       if (incident.incident?.role === 'primary' && incident.report.verificationStatus === 'unverified' && incident.assessment) {
         consolidated.push(verification(reportId, incident.assessment))
+      }
+      // A report joining an incident can change the primary's assessment (people at risk from
+      // linked reports, new contradictions). Propose a reassessment only if it would change.
+      const primaryId = incident.incident?.primaryReportId
+      if (task.event.type === 'incident.consolidated' && incident.incident?.role === 'linked' && primaryId && primaryId !== reportId) {
+        const preview = await db.rpc<PriorityPreview>('agent_priority_preview', { p_report_id: primaryId })
+        if (preview?.changed && preview.stored) {
+          const evidence = preview.addedFactors.map((f) => `+ ${f.label}${f.points ? ` (+${f.points})` : ''}`).join('; ')
+          consolidated.push({
+            actionType: 'tatpar.assess_incident',
+            targetId: primaryId,
+            args: { reportId: primaryId, linkedReportId: reportId, before: preview.stored, after: preview.preview },
+            rationale: `${reportId} was linked to ${incident.incident.incidentId}. The primary ${primaryId}'s assessment would change from ` +
+              `${preview.stored.priority} (score ${preview.stored.score}, confidence ${Math.round(preview.stored.confidence * 100)}%) to ` +
+              `${preview.preview.priority} (score ${preview.preview.score}, confidence ${Math.round(preview.preview.confidence * 100)}%)` +
+              `${evidence ? `. Evidence: ${evidence}` : ''}.`,
+            idempotencyKey: `tatpar.assess:${primaryId}:linked:${task.event.id}`,
+          })
+        }
       }
       return consolidated
     }
@@ -113,4 +149,28 @@ function verification(reportId: string, assessment: { priority: string; score: n
     rationale: `Assessed ${priority} (score ${score}, confidence ${Number(confidence).toFixed(2)}). Verification lets RAKSHA allocate resources.`,
     idempotencyKey: `tatpar.verify:${reportId}`,
   }
+}
+
+const RISK_POINTS: Record<string, number> = { severe: 2, high: 2, moderate: 1, low: 0 }
+
+/**
+ * How much an information gap matters (rules, no model): people last known to be trapped, risk
+ * nearby, access reported blocked, and how long the area has been silent. high at 5 points or more,
+ * moderate at 3, otherwise low.
+ */
+export function quietSignificance(ev: QuietEvidence): { significance: 'high' | 'moderate' | 'low'; points: number; reasons: string[] } {
+  const reasons: string[] = []
+  let points = 0
+  const trapped = ev.lastKnownTrapped ?? 0
+  if (trapped >= 5) { points += 3; reasons.push(`${trapped} people last known trapped (+3)`) }
+  else if (trapped > 0) { points += 2; reasons.push(`${trapped} people last known trapped (+2)`) }
+  if (ev.risk) {
+    const p = RISK_POINTS[ev.risk.level] ?? 0
+    points += p
+    reasons.push(`${ev.risk.level} environmental risk nearby (+${p})`)
+  }
+  if (ev.access.length) { points += 2; reasons.push(`access reported blocked ${ev.access.length} time(s) (+2)`) }
+  if (ev.quietMinutes >= 120) { points += 1; reasons.push(`silent for ${ev.quietMinutes} min (+1)`) }
+  if (reasons.length === 0) reasons.push('no aggravating factor')
+  return { significance: points >= 5 ? 'high' : points >= 3 ? 'moderate' : 'low', points, reasons }
 }

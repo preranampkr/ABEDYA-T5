@@ -32,7 +32,7 @@ before(async () => {
 
 after(async () => t?.db.close())
 
-test('a rescued incident leaves the open figures; its row stays as it was', async () => {
+test('a rescued incident leaves the open figures; its row is resolved too', async () => {
   const report = await t.createReport(citizen, { summary: 'Boat capsized near the harbour', urgency: 'critical', location: BYNDOOR })
   const [{ r }] = await t.query(`select public.niriksha_consolidate_core(null, 'agent', 'NIRIKSHA agent', $1, 'new', null) as r`, [report])
   assert.equal(r.ok, true, JSON.stringify(r))
@@ -59,8 +59,9 @@ test('a rescued incident leaves the open figures; its row stays as it was', asyn
 
   const afterRescue = await figures()
   assert.equal(afterRescue.open, base.open - 1, 'a resolved incident is no longer open')
-  assert.equal((await t.query(`select status from public.niriksha_incidents where id = $1`, [incident]))[0].status, 'open',
-    'the incident row is not changed; the figures follow the primary report')
+  // Since 20270102000700 the incident record itself is resolved with its primary report.
+  assert.equal((await t.query(`select status from public.niriksha_incidents where id = $1`, [incident]))[0].status, 'resolved',
+    'the incident row follows its resolved primary report')
   const [{ accepts }] = await t.query(`select public.niriksha_incident_accepts_reports($1) as accepts`, [incident])
   assert.equal(accepts, false, 'the same rule NIRIKSHA already uses for matching')
 })

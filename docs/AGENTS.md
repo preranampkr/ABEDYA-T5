@@ -57,6 +57,19 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   Anything weaker becomes its own incident plus a candidate for a helper
   (`niriksha_confirm_match` / `niriksha_reject_match`). Thresholds live in the
   `niriksha.consolidate_report` policy guards.
+- **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
+  some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
+  disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.
+- **Asking the reporters** (`niriksha_clarifications`): when a match review contradicts its incident on a
+  life-safety fact, every reporter named in the contradiction gets one fixed in-app question ("Are people
+  still trapped there right now?": yes, no or not sure). Answers can change until a person decides the
+  review, are audited, and appear in the officer's comparison. They never link, unlink, send, recall or
+  cancel anything, and do not change any score. No language model, no SMS.
+- **Different problem type**: never linked automatically. The same place (GPS within 1 km, or the
+  same locality without GPS), within six hours and with two or more specific details in common, goes
+  to review ("different problem type, but the same place").
+- **Head counts** in the Command Centre show the largest figure any report states, not the sum:
+  linked reports describe the same people.
 - **Concurrency**: each consolidation takes advisory locks on its area (0.05° cells and its
   locality) and decides again under the locks; a stale plan fails and is re-planned.
 - **Helpers** can unlink a wrongly linked report (`niriksha_unlink_report`), replace a primary
@@ -92,6 +105,10 @@ A guard that fails or cannot be evaluated (for example, an unknown distance)
 | `raksha.dispatch_unit` | supervised | automatic | verified, no active order, unit available, same simulation scope, ≤ 80 km, capability match |
 | `sandesh.citizen_update` | automatic | automatic | ≤ 600 chars, names the incident, cites events |
 | `sandesh.public_alert` | supervised (admin) | automatic | risk ≥ high, names the district, cites events |
+| `niriksha.flag_quiet_area` | automatic | automatic | area still quiet, not already flagged (wait: guard `quiet_minutes`, set with `set_quiet_area_wait`, 5 to 240) |
+| `tatpar.assess_quiet_area` | automatic | automatic | quiet area open, significance valid |
+| `raksha.suggest_area_check` | escalation | escalation | quiet area open (review only, never dispatches) |
+| `sandesh.area_checkin` | supervised | supervised | quiet area open, body length, cites facts |
 
 Admins change these with `set_execution_policy`, `set_autonomy_cap` and
 `set_agent_enabled`. Every change is audited. Approvals go through

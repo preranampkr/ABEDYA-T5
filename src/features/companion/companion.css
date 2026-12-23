@@ -34,6 +34,7 @@
 .cmp-brand { display: flex; align-items: center; gap: 8px; margin: 0; }
 .cmp-brand span { color: var(--c-text-2); }
 .cmp-nav { display: flex; align-items: center; gap: 12px; }
+.cmp-nav .cmp-btn { white-space: nowrap; }
 .cmp-nav a { color: var(--c-accent); }
 .cmp-main { max-width: 760px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .cmp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -45,6 +46,9 @@
 .cmp-note { margin: 0; padding: 10px 12px; border-left: 3px solid var(--c-critical); background: rgba(255, 107, 107, .08); border-radius: 6px; }
 .cmp-ok { color: var(--c-ok); margin: 0; }
 .cmp-error { color: var(--c-bad); margin: 0; }
+.cmp-outbox ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.cmp-outbox .cmp-error { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cmp-queued { border-color: var(--c-critical); }
 .cmp-warn { color: var(--c-warn); margin: 0; }
 
 /* Health */
@@ -200,3 +204,10 @@
 .cmp-inbox-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cmp-inbox-head .cmp-muted { margin-left: auto; font-size: 0.85em; }
 .cmp-unread-dot { width: 8px; height: 8px; border-radius: 50%; background: #3884ff; flex: none; }
+
+/* Responder evidence (read-only) */
+.cmp-evidence-body h4 { margin: 10px 0 4px; font-size: 0.9rem; }
+.cmp-evidence-list { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.cmp-evidence-list.is-warn li::marker { color: var(--c-warn, #b45309); }
+.cmp-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.cmp-tag.is-ok { color: var(--c-ok); }

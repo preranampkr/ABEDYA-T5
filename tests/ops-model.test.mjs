@@ -4,8 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   actionStatus, buildIncidents, chamberState, buildTimeline, compareIncidents, EMPTY_SNAPSHOT, freshness, incidentOfReport,
-  inScope, isPendingDecision, latestAssessments, latestRiskByDistrict, reportSimulation, summariseAgents,
-} from '../src/features/ops/model.ts'
+  inScope, isPendingDecision, latestAssessments, latestRiskByDistrict, reportSimulation, summariseAgents, reportsToMatch } from '../src/features/ops/model.ts'
 
 const T0 = '2026-12-19T10:00:00.000Z'
 const at = (minutes) => new Date(Date.parse(T0) + minutes * 60_000).toISOString()
@@ -229,5 +228,17 @@ test('the server health verdict overrides a fresh-looking heartbeat', () => {
   const s = { ...snapshot(), agents: [{ agent: 'NIRIKSHA', native_name: 'n', enabled: true, last_heartbeat_at: at(9.9), last_worker: 'w' }],
     health: { agents: [{ agent: 'NIRIKSHA', state: 'dead' }] } }
   assert.equal(summariseAgents(s, now)[0].heartbeat, 'stale', 'the client clock never upgrades a dead worker')
-  assert.equal(summariseAgents({ ...s, health: null }, now)[0].heartbeat, 'live', 'without a verdict the same 30 s TTL applies')
+  assert.equal(summariseAgents({ ...s, health: null }, now)[0].heartbeat, 'live', 'without a verdict the same 90 s TTL applies')
+})
+
+test('possible duplicates are counted once per report, in open incidents of the chosen dataset', () => {
+  const c = (report_id, decision = 'pending') => ({ report_id, decision })
+  const incidents = [
+    { open: true, simulated: false, candidates: [c('A'), c('B'), c('C', 'rejected')] },
+    { open: true, simulated: false, candidates: [c('A')] },
+    { open: false, simulated: false, candidates: [c('D')] },
+    { open: true, simulated: true, candidates: [c('E')] },
+  ]
+  assert.deepEqual(reportsToMatch(incidents, 'real'), ['A', 'B'])
+  assert.deepEqual(reportsToMatch(incidents, 'simulated'), ['E'])
 })

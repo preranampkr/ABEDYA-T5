@@ -28,6 +28,26 @@ export interface RuntimeOptions {
   batchSize?: number
   leaseSeconds?: number
   log?: (line: string) => void
+  /** One structured record per task (JSON-serialisable), for execution logs and replay. */
+  trace?: (record: TaskTrace) => void
+}
+
+/** What happened to one task: its event, every proposal and how the database judged it, and the outcome. */
+export interface TaskTrace {
+  at: string
+  worker: string
+  taskId: number
+  agent: AgentName
+  attempt: number
+  maxAttempts: number
+  correlationId: string
+  event: { id: number | string; type: string; aggregateId: string; simulationRunId: string | null }
+  proposals: Array<{ actionType: string; targetId: string; actionId?: string; status?: string; mode?: string; duplicate?: boolean; error?: string | null }>
+  outcome: 'succeeded' | 'failed'
+  retry?: string
+  error?: string
+  retryable?: boolean
+  ms: number
 }
 
 export interface CycleResult {
@@ -36,13 +56,16 @@ export interface CycleResult {
   failed: number
 }
 
-async function runTask(task: ClaimedTask, options: RuntimeOptions) {
+async function runTask(task: ClaimedTask, options: RuntimeOptions, traced: TaskTrace['proposals']) {
   const agent = AGENTS[task.agent]
   const proposals = await agent.handle(task, { db: options.db, composer: options.composer })
   const outcomes: Array<Pick<ProposalResult, 'actionId' | 'status' | 'mode' | 'duplicate'> & { actionType: string }> = []
   for (const proposal of proposals) {
     const problems = validateProposal(task.agent, proposal)
-    if (problems.length > 0) throw new TaskError(`Invalid ${proposal.actionType} proposal: ${problems.join('; ')}`, false)
+    if (problems.length > 0) {
+      traced.push({ actionType: proposal.actionType, targetId: proposal.targetId, status: 'invalid', error: problems.join('; ') })
+      throw new TaskError(`Invalid ${proposal.actionType} proposal: ${problems.join('; ')}`, false)
+    }
     const result = await options.db.rpc<ProposalResult>('agent_propose_action', {
       p_task_id: task.taskId,
       p_agent: task.agent,
@@ -52,6 +75,8 @@ async function runTask(task: ClaimedTask, options: RuntimeOptions) {
       p_rationale: proposal.rationale,
       p_idempotency_key: proposal.idempotencyKey,
     })
+    traced.push({ actionType: proposal.actionType, targetId: proposal.targetId, actionId: result.actionId, status: result.ok ? result.status : `rejected:${result.code}`,
+      mode: result.mode, duplicate: result.duplicate, error: result.error ? `${result.error.code ?? ''} ${result.error.message ?? ''}`.trim() : null })
     if (!result.ok) throw new TaskError(`${proposal.actionType} rejected: ${result.code} ${result.message ?? ''}`.trim(), false)
     options.log?.(
       `${task.agent} ${proposal.actionType} ${proposal.targetId} -> ${result.status} (${result.mode})${result.duplicate ? ' [duplicate]' : ''}`,
@@ -77,10 +102,23 @@ export async function runCycle(options: RuntimeOptions): Promise<CycleResult> {
   })
   const result: CycleResult = { claimed: tasks.length, succeeded: 0, failed: 0 }
   for (const task of tasks) {
+    const started = Date.now()
+    const traced: TaskTrace['proposals'] = []
+    const trace = (extra: Pick<TaskTrace, 'outcome'> & Partial<TaskTrace>) => {
+      try {
+        options.trace?.({
+          at: new Date(started).toISOString(), worker: options.worker, taskId: task.taskId, agent: task.agent, attempt: task.attempt,
+          maxAttempts: task.maxAttempts, correlationId: task.correlationId,
+          event: { id: task.event.id, type: task.event.type, aggregateId: task.event.aggregateId, simulationRunId: task.event.simulationRunId ?? null },
+          proposals: traced, ms: Date.now() - started, ...extra,
+        })
+      } catch { /* logging must never break a task */ }
+    }
     try {
-      const output = await runTask(task, options)
+      const output = await runTask(task, options, traced)
       await options.db.rpc('agent_complete_task', { p_task_id: task.taskId, p_worker: options.worker, p_output: output })
       result.succeeded++
+      trace({ outcome: 'succeeded' })
     } catch (error) {
       const retryable = error instanceof TaskError ? error.retryable : true
       const message = error instanceof Error ? error.message : String(error)
@@ -92,6 +130,7 @@ export async function runCycle(options: RuntimeOptions): Promise<CycleResult> {
       })
       options.log?.(`${task.agent} task ${task.taskId} failed (${next}): ${message}`)
       result.failed++
+      trace({ outcome: 'failed', retry: next, error: message, retryable })
     }
   }
   return result

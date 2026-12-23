@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, CircleHelp, GitCompare, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Clock3, GitCompare, ShieldAlert } from 'lucide-react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { buildTimeline, mergeTimeline, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
+import { buildTimeline, mergeTimeline, workflowStages, type CandidateClarification, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
 import { Age, Empty, Panel, SimTag } from '../ui'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -12,16 +12,49 @@ const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`
  * NIRIKSHA's picture of the incident: how its reports agree, disagree, corroborate each other
  * or stand alone. Built by the server from the reports only; nothing here is inferred in the browser.
  */
-export function ConflictPanel({ picture, loading, error }: { picture: IncidentPicture | null; loading: boolean; error: string | null }) {
+export function ConflictPanel({ incidentId, picture, loading, error }: { incidentId: string; picture: IncidentPicture | null; loading: boolean; error: string | null }) {
+  const { run, busy } = useOps()
+  const [failure, setFailure] = useState<string | null>(null)
   return (
     <Panel agent="NIRIKSHA" title="What the reports say" subtitle="NIRIKSHA's comparison of this incident's reports: agreements, contradictions and what is still unconfirmed"
-      loading={loading} error={error} empty={!picture} emptyText="No comparison recorded yet. It is recorded when a report joins or leaves the incident, or is verified.">
+      loading={loading} error={error}>
+      {!picture && !loading && !error && (
+        <div className="ops-stack">
+          <p className="ops-muted">No comparison recorded yet. NIRIKSHA records one when a report joins or leaves the incident, or is verified.</p>
+          <div>
+            <button type="button" className="ops-btn ops-btn-neutral" disabled={busy !== null}
+              onClick={async () => setFailure(await run('compare', () => ops.refreshIncidentPicture(incidentId)))}>
+              <GitCompare size={14} aria-hidden="true" /> Compare reports now
+            </button>
+          </div>
+          {failure && <p className="ops-state ops-state-error" role="alert">{failure}</p>}
+        </div>
+      )}
       {picture && (
         <div className="ops-stack">
           <p className="ops-picture-summary">{picture.summary}</p>
           {picture.reviewRequired
             ? <p className="ops-picture-review"><ShieldAlert size={15} aria-hidden="true" /> <strong>Needs a person to check:</strong> {picture.reviewReasons.join(' · ')}</p>
             : <p className="ops-muted"><CheckCircle2 size={14} aria-hidden="true" /> Nothing here needs checking.</p>}
+
+          {(picture.pendingReviews ?? []).length > 0 && (
+            <section className="ops-pending-reviews">
+              <h3 className="ops-h3"><ShieldAlert size={14} aria-hidden="true" /> Waiting for a match review</h3>
+              <ul className="ops-list ops-list-compact">
+                {(picture.pendingReviews ?? []).map((p) => (
+                  <li key={p.candidateId}>
+                    <code>{p.reportId}</code> {p.contradicts ? 'contradicts this incident' : 'may belong to this incident'}{p.score !== null ? ` · match ${Number(p.score).toFixed(2)}` : ''}
+                    {p.conflicts.length > 0 && (
+                      <ul className="ops-list ops-list-compact">
+                        {p.conflicts.map((c) => <li key={c.statement}><span className={`ops-tag ${c.severity === 'hard' ? 'ops-tag-bad' : ''}`}>{c.severity === 'hard' ? 'Contradiction' : 'Disagreement'}</span> {c.statement}</li>)}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p className="ops-muted">Decide each one in NIRIKSHA intelligence below (same incident or different incidents). Nothing is merged until a person decides.</p>
+            </section>
+          )}
 
           {picture.conflicts.length > 0 && (
             <section>
@@ -124,8 +157,11 @@ export function IncidentTimeline({ incident, history, error }: { incident: Incid
 /** The comparison behind a NIRIKSHA match review, loaded when a person asks for it. */
 export function CandidateComparison({ candidateId }: { candidateId: number }) {
   const [state, setState] = useState<{ data: ReportComparison | null; error: string | null; open: boolean; loading: boolean }>({ data: null, error: null, open: false, loading: false })
+  const [answers, setAnswers] = useState<CandidateClarification[] | null>(null)
   const load = async () => {
     setState((s) => ({ ...s, open: true, loading: true }))
+    // The reporters' answers are optional context: the comparison shows even if they cannot be read.
+    ops.candidateClarifications(candidateId).then((a) => setAnswers(a ?? [])).catch(() => setAnswers(null))
     try { setState({ data: await ops.candidateComparison(candidateId), error: null, open: true, loading: false }) }
     catch (e) { setState({ data: null, error: e instanceof Error ? e.message : 'Could not compare', open: true, loading: false }) }
   }
@@ -135,14 +171,50 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
   const c = state.data
   if (!c) return <Empty>Nothing to compare.</Empty>
   const contradictions = [...c.conflicts, ...c.incidentConflicts.filter((x) => !c.conflicts.some((y) => y.statement === x.statement))]
+  const RELATION = { corroborating: 'Corroborating', contradicting: 'Contradicting', unrelated: 'Probably unrelated', insufficient_evidence: 'Not enough evidence' } as const
   return (
     <div className="ops-compare-result">
+      {c.relationship && <p><span className={`ops-tag ${c.relationship.relationship === 'contradicting' ? 'ops-tag-bad' : c.relationship.relationship === 'corroborating' ? 'ops-tag-ok' : ''}`}>{RELATION[c.relationship.relationship]}</span> {c.relationship.why}</p>}
       {contradictions.length === 0 ? <p className="ops-muted"><CheckCircle2 size={14} aria-hidden="true" /> No conflicting details.</p> : (
         <ul className="ops-list ops-list-compact">
           {contradictions.map((x) => <li key={x.statement}><span className={`ops-tag ${x.severity === 'hard' ? 'ops-tag-bad' : ''}`}>{x.severity === 'hard' ? 'Contradiction' : 'Disagreement'}</span> {x.statement}</li>)}
         </ul>
       )}
       {c.agreements.length > 0 && <p className="ops-muted">Agree: {c.agreements.join(' · ')}</p>}
+      {answers && answers.length > 0 && (
+        <div>
+          <p className="ops-muted"><strong>NIRIKSHA asked the reporters:</strong> “{answers[0].question}” Their answers are information for you only; nothing changes until you decide.</p>
+          <ul className="ops-list ops-list-compact">
+            {answers.map((a) => <li key={a.reportId}><code>{a.reportId}</code> {a.answer ? <span className={`ops-tag ${a.answer === 'yes' ? 'ops-tag-bad' : a.answer === 'no' ? 'ops-tag-ok' : ''}`}>{ANSWER_WORD[a.answer]}</span> : <span className="ops-muted">No answer yet</span>}{a.answeredAt ? <span className="ops-muted"> · {new Date(a.answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> : null}</li>)}
+          </ul>
+        </div>
+      )}
     </div>
+  )
+}
+
+const ANSWER_WORD = { yes: 'Yes, still trapped', no: 'No, nobody trapped', unsure: 'Not sure' } as const
+
+const STAGE_ICON = { done: CheckCircle2, waiting: Clock3, attention: AlertTriangle, not_yet: CircleDashed } as const
+const STAGE_WORD = { done: 'Done', waiting: 'Waiting for a person', attention: 'Needs attention', not_yet: 'Not yet' } as const
+
+/** Where this incident stands in the ABHEDYA workflow, read from the records. */
+export function WorkflowStrip({ incident, history }: { incident: IncidentView; history: IncidentHistory | null }) {
+  const stages = workflowStages(incident, history)
+  return (
+    <section className="ops-workflow" aria-label="Workflow">
+      <ol>
+        {stages.map((s) => {
+          const Icon = STAGE_ICON[s.state]
+          return (
+            <li key={s.key} className={`is-${s.state}`} title={`${STAGE_WORD[s.state]}: ${s.detail}`}>
+              <Icon size={15} aria-hidden="true" />
+              <span className="ops-workflow-label">{s.agent && <strong>{s.agent} · </strong>}{s.label}</span>
+              <span className="ops-workflow-detail"><span className="ops-sr">{STAGE_WORD[s.state]}: </span>{s.detail}</span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }

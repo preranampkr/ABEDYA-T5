@@ -29,7 +29,11 @@ export const EVENT_TYPES = [
   'dispatch.stage_changed',
   'dispatch.resolved',
   'dispatch.reassigned',
+  'dispatch.cancelled',
   'field.reported',
+  'area.quiet_detected',
+  'area.quiet',
+  'area.assessed',
   'action.awaiting_approval',
   'action.escalated',
   'task.dead',
@@ -40,13 +44,21 @@ export const ACTION_TYPES = [
   'niriksha.record_risk',
   'niriksha.consolidate_report',
   'niriksha.replace_primary',
+  'niriksha.flag_quiet_area',
   'tatpar.assess_incident',
   'tatpar.verify_incident',
   'tatpar.review_incident_priority',
+  'tatpar.assess_quiet_area',
   'raksha.dispatch_unit',
   'raksha.review_response',
+  'raksha.no_suitable_unit',
+  'raksha.reassign_unit',
+  'raksha.reinforce',
+  'raksha.suggest_area_check',
   'sandesh.citizen_update',
   'sandesh.public_alert',
+  'sandesh.rain_advisory',
+  'sandesh.area_checkin',
 ] as const
 export type ActionType = (typeof ACTION_TYPES)[number]
 
@@ -70,32 +82,32 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     nativeName: 'निरीक्षा',
     title: 'Incident Intelligence',
     responsibility: 'Monitors environmental data, generates risk events and consolidates duplicate reports into incidents.',
-    consumes: ['observation.recorded', 'incident.reported', 'incident.primary_review_needed'],
-    proposes: ['niriksha.record_risk', 'niriksha.consolidate_report', 'niriksha.replace_primary'],
+    consumes: ['observation.recorded', 'incident.reported', 'incident.primary_review_needed', 'area.quiet_detected'],
+    proposes: ['niriksha.record_risk', 'niriksha.consolidate_report', 'niriksha.replace_primary', 'niriksha.flag_quiet_area'],
   },
   TATPAR: {
     name: 'TATPAR',
     nativeName: 'तत्पर',
     title: 'Triage and Assessment',
     responsibility: 'Computes authoritative incident priority and verifies assessed incidents.',
-    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed', 'field.reported'],
-    proposes: ['tatpar.assess_incident', 'tatpar.verify_incident', 'tatpar.review_incident_priority'],
+    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed', 'field.reported', 'area.quiet'],
+    proposes: ['tatpar.assess_incident', 'tatpar.verify_incident', 'tatpar.review_incident_priority', 'tatpar.assess_quiet_area'],
   },
   RAKSHA: {
     name: 'RAKSHA',
     nativeName: 'रक्षा',
     title: 'Resource Allocation and Dispatch',
     responsibility: 'Matches available response units to verified incidents and commits dispatches.',
-    consumes: ['incident.verified', 'incident.priority_changed', 'field.reported'],
-    proposes: ['raksha.dispatch_unit', 'raksha.review_response'],
+    consumes: ['incident.verified', 'incident.priority_changed', 'field.reported', 'area.assessed'],
+    proposes: ['raksha.dispatch_unit', 'raksha.review_response', 'raksha.no_suitable_unit', 'raksha.reassign_unit', 'raksha.reinforce', 'raksha.suggest_area_check'],
   },
   SANDESH: {
     name: 'SANDESH',
     nativeName: 'संदेश',
     title: 'Communication and Alerts',
     responsibility: 'Publishes citizen updates and public alerts built only from verified system facts.',
-    consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'risk.assessed'],
-    proposes: ['sandesh.citizen_update', 'sandesh.public_alert'],
+    consumes: ['incident.assessed', 'incident.consolidated', 'incident.primary_changed', 'dispatch.committed', 'dispatch.stage_changed', 'dispatch.resolved', 'dispatch.cancelled', 'risk.assessed', 'area.assessed'],
+    proposes: ['sandesh.citizen_update', 'sandesh.public_alert', 'sandesh.rain_advisory', 'sandesh.area_checkin'],
   },
 }
 
@@ -176,6 +188,17 @@ export function validateProposal(agent: AgentName, proposal: ProposedAction): st
       break
     case 'tatpar.assess_incident':
       break
+    case 'niriksha.flag_quiet_area':
+      if (!Array.isArray(args.evidence) && (typeof args.evidence !== 'object' || args.evidence === null)) problems.push('evidence is required')
+      break
+    case 'tatpar.assess_quiet_area':
+      if (!['high', 'moderate', 'low'].includes(args.significance as string)) problems.push('significance must be high, moderate or low')
+      if (!Array.isArray(args.reasons) || args.reasons.length === 0) problems.push('reasons must be listed')
+      if (!Number.isInteger(args.quietAreaId)) problems.push('quietAreaId is required')
+      break
+    case 'raksha.suggest_area_check':
+      if (!Number.isInteger(args.quietAreaId)) problems.push('quietAreaId is required')
+      break
     case 'tatpar.verify_incident':
       if (!isString(args.note, 1000)) problems.push('note is required')
       break
@@ -187,6 +210,8 @@ export function validateProposal(agent: AgentName, proposal: ProposedAction): st
       break
     case 'sandesh.citizen_update':
     case 'sandesh.public_alert':
+    case 'sandesh.rain_advisory':
+    case 'sandesh.area_checkin':
       if (!isString(args.body, 600)) problems.push('body is required (max 600 characters)')
       if (!Array.isArray(args.factRefs) || args.factRefs.length === 0) problems.push('factRefs must list the source events')
       if (args.composedBy !== 'template' && args.composedBy !== 'llm') problems.push('composedBy must be template or llm')

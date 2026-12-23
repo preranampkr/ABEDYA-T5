@@ -145,7 +145,7 @@ export function createDemoSource(options: DemoOptions = {}): CompanionSource {
       return {
         checkedAt: iso(now()), configuredCap: null, effectiveMode: 'manual', automationLive: false,
         reason: 'Demo mode: no agents are connected; field updates change simulated records in this browser only.',
-        ttl: { healthySeconds: 30, deadSeconds: 120 }, agents: [],
+        ttl: { healthySeconds: 90, deadSeconds: 300 }, agents: [],
       }
     },
 

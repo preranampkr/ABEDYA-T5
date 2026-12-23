@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type DatasetMode, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type CandidateClarification, type CheckinAnswer, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -61,6 +61,9 @@ export async function loadSnapshot(mode: DatasetMode = 'live_demo'): Promise<Loa
     ['loose', db.rpc('ops_reports_without_incident', { p_dataset_mode: mode })],
     ['notified', db.rpc('ops_notified_messages')],
     ['dismissals', db.from('sanket_report_dismissals').select('*').order('dismissed_at', { ascending: false }).limit(300)],
+    ['environment', db.from('niriksha_observations').select('*').not('kind', 'is', null).order('observed_at', { ascending: false }).limit(400)],
+    ['envSources', db.from('env_source_status').select('*').order('source_id')],
+    ['quietAreas', db.from('niriksha_quiet_areas').select('*').order('flagged_at', { ascending: false }).limit(50)],
   ]
   const settled = await Promise.allSettled(sections.map(([, query]) => query))
   const snapshot = {} as Record<keyof Snapshot, unknown>
@@ -129,10 +132,18 @@ export const ops = {
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'set_cap', mode, reason: requireReason(reason) }) }),
   setAgentEnabled: (agent: string, enabled: boolean, reason: string) =>
     apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'set_agent_enabled', agent, enabled, reason: requireReason(reason) }) }),
+  /** Copies the live picture into a what-if simulation run and applies one change (administrators). */
+  startWhatIf: (kind: string, params: Record<string, unknown>) =>
+    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'whatif_start', kind, params }) }),
+  endWhatIf: (runId: string) =>
+    apiRequest('/api/agents', { method: 'POST', body: JSON.stringify({ operation: 'whatif_end', runId }) }),
 
   // RAKSHA (dispatch functions lock, validate and audit server-side).
   dispatch: (reportId: string, unitId: string, priority: Priority, missionBrief: string, guard: MutationGuard) =>
     guardedPost('/api/sena', { action: 'dispatch', incidentId: reportId, unitId, priority, missionBrief: requireReason(missionBrief, 'a mission brief') }, guard),
+  /** Stand down an active dispatch with a reason (idempotent; the unit is released, the report returns to review). */
+  cancelDispatch: (reportId: string, expectedOrderId: string, reason: string, guard: MutationGuard) =>
+    guardedPost('/api/sena', { action: 'cancel', incidentId: reportId, expectedOrderId, reason: requireReason(reason) }, guard),
   reassign: (reportId: string, expectedOrderId: string, newUnitId: string, reason: string) =>
     apiRequest('/api/sena', { method: 'POST', body: JSON.stringify({ action: 'reassign', incidentId: reportId, expectedOrderId, newUnitId, reason: requireReason(reason) }) }),
 
@@ -144,6 +155,11 @@ export const ops = {
     callRpc('record_medha_priority_override', { p_report_id: reportId, p_override_priority: priority, p_reason: requireReason(reason) }),
 
   // NIRIKSHA helper decisions.
+  /** Check-in answers for a quiet area (staff only, no contact details). */
+  quietAreaCheckins: (areaId: number) => callRpc('niriksha_quiet_area_checkins', { p_area_id: areaId }) as Promise<CheckinAnswer[] | null>,
+  /** Administrators: how long an area must be silent before NIRIKSHA flags it (5 to 240 min, audited). */
+  setQuietWait: (minutes: number, reason: string) => callOutcomeRpc('set_quiet_area_wait', { p_minutes: minutes, p_reason: requireReason(reason) }),
+  closeQuietArea: (areaId: number, reason: string) => callOutcomeRpc('niriksha_close_quiet_area', { p_area_id: areaId, p_reason: requireReason(reason) }),
   confirmMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_confirm_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),
   rejectMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_reject_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),
   unlinkReport: (reportId: string, reason: string) => callOutcomeRpc('niriksha_unlink_report', { p_report_id: reportId, p_reason: requireReason(reason) }),
@@ -154,6 +170,16 @@ export const ops = {
 
   // Incident history and NIRIKSHA analysis (read-only, staff).
   incidentHistory: (incidentId: string) => callRpc('ops_incident_history', { p_incident: incidentId }) as Promise<IncidentHistory | null>,
+  refreshIncidentPicture: (incidentId: string) => callOutcomeRpc('ops_refresh_incident_picture', { p_incident: incidentId }),
+  /** Every agent proposal a person has decided, for the earned-autonomy record (read through RLS). */
+  decidedActions: async (): Promise<DecidedAction[]> => {
+    const { data, error } = await client().from('agent_actions').select('action_type, status, simulation_run_id, target_id, decided_at')
+      .not('decided_at', 'is', null).order('decided_at', { ascending: false }).limit(5000)
+    if (error) throw new Error(error.message)
+    return (data ?? []) as DecidedAction[]
+  },
+  /** What the reporters answered when NIRIKSHA asked them about a contradiction. Information only. */
+  candidateClarifications: (candidateId: number) => callRpc('niriksha_candidate_clarifications', { p_candidate_id: candidateId }) as Promise<CandidateClarification[] | null>,
   candidateComparison: (candidateId: number) => callRpc('niriksha_candidate_comparison', { p_candidate_id: candidateId }) as Promise<ReportComparison | null>,
 
   // Administrators: close a report that needs no response (no assignment or rescue is recorded).

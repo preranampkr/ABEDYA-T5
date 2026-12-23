@@ -7,7 +7,9 @@ import { useAuth } from '../../app/AuthContext'
 import type { AreaContext, Category, MyReport, Need, ReportDraft, Urgency } from './api'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
-import { EmailAccessCard, NotificationsPanel } from './CitizenInbox'
+import { EmailAccessCard, NotificationsPanel, QuestionsPanel } from './CitizenInbox'
+import { OutboxPanel } from './OutboxPanel'
+import { isOffline, useOutbox } from './useOutbox'
 
 const SEVERITY: Array<{ value: Urgency; label: string; hint: string }> = [
   { value: 'critical', label: 'Life in danger', hint: 'Someone is trapped, injured or in the water' },
@@ -53,6 +55,12 @@ export default function VictimMode() {
   const [error, setError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState<{ reportId: string; replayed: boolean; unverified: boolean } | null>(null)
   const [context, setContext] = useState<AreaContext | null>(null)
+  const box = useOutbox(companion)
+  // The outbox item this screen is waiting on; it turns into the normal "received" card once the server answers.
+  const [queuedId, setQueuedId] = useState<string | null>(null)
+  const queuedItem = queuedId ? box.items.find((i) => i.id === queuedId) ?? null : null
+  const queuedSent = queuedId ? box.recentlySent.find((s) => s.id === queuedId) ?? null : null
+  const queued = queuedId !== null && !queuedSent
   // Bumped after an email sign-in or sign-out so the lists reload for the new session.
   const [accessVersion, setAccessVersion] = useState(0)
 
@@ -81,12 +89,22 @@ export default function VictimMode() {
       ...(trapped ? { reportedImpacts: { peopleTrapped: Number(trapped) } } : {}),
       reporter: { name: name.trim(), phone: phone.trim(), contactPreference: 'phone' },
     }
+    const label = `${urgency === 'critical' ? 'SOS' : 'Report'}: ${draft.summary.slice(0, 80)}`
+    // No signal: keep it on the phone with the key it would have been sent with.
+    const keep = () => {
+      if (!box.available || !companion.prepare) return false
+      setQueuedId(box.queue(companion.prepare('report', draft), label).id)
+      return true
+    }
+    if (isOffline() && keep()) return
     setSubmitting(true)
     try {
       const result = await companion.submitReport(draft)
       setSubmitted({ reportId: result.reportId, replayed: result.replayed, unverified: result.identity === 'unverified' })
       setContext(await companion.context({ lat: coords?.lat, lng: coords?.lng, locality: draft.location.locality, district: draft.location.district }).catch(() => null))
     } catch (err) {
+      // The request may or may not have arrived: the outbox resends it with the same key, so it is never duplicated.
+      if (err instanceof CompanionError && err.code === 'network_error' && keep()) return
       setError(err instanceof CompanionError && err.code === 'idempotency_key_reused'
         ? 'This report changed while it was being sent. Check the details and send it again.'
         : err instanceof Error ? err.message : 'The report could not be sent. Try again; it will not be duplicated.')
@@ -95,11 +113,32 @@ export default function VictimMode() {
     }
   }
 
-  const reset = () => { setSubmitted(null); setSummary(''); setDetails(''); setTrapped(''); setContext(null) }
+  const received = submitted ?? (queuedSent
+    ? { reportId: String(queuedSent.result.reportId ?? ''), replayed: queuedSent.result.replayed === true, unverified: queuedSent.result.identity === 'unverified' }
+    : null)
+
+  const reset = () => { setQueuedId(null); setSubmitted(null); setSummary(''); setDetails(''); setTrapped(''); setContext(null) }
 
   return (
     <div className="cmp-stack">
-      {!submitted ? (
+      <OutboxPanel box={box} kind="report" />
+      {queued ? (
+        <section className="cmp-card cmp-queued" aria-live="assertive">
+          {queuedItem?.state === 'refused' ? (
+            <>
+              <h2><Siren size={18} aria-hidden="true" /> Your saved report was not accepted</h2>
+              <p className="cmp-error" role="alert">{queuedItem.lastError}</p>
+              <p className="cmp-note">Nothing reached responders. Check the details and send it again. If anyone is in danger, call 112 now.</p>
+            </>
+          ) : (
+            <>
+              <h2><Siren size={18} aria-hidden="true" /> Saved on this phone: NOT SENT YET</h2>
+              <p className="cmp-note"><strong>Responders cannot see this report until it is sent.</strong> It goes automatically as soon as there is signal, and this screen changes to show it was received. Do not send it again: it will not be lost. If anyone is in danger, call 112 now.</p>
+            </>
+          )}
+          <button type="button" className="cmp-btn cmp-btn-quiet" onClick={reset}>Report a different emergency</button>
+        </section>
+      ) : !received ? (
         <form className="cmp-card cmp-form" onSubmit={(e) => void submit(e)}>
           <h2><Siren size={18} aria-hidden="true" /> Report an emergency</h2>
           <p className="cmp-note"><strong>In immediate danger?</strong> Call 112 as well. This report reaches district responders; it is not a phone call.</p>
@@ -183,20 +222,21 @@ export default function VictimMode() {
           <button type="submit" className="cmp-btn cmp-btn-primary" disabled={submitting || !summary.trim() || !place.locality.trim()}>
             <Send size={16} aria-hidden="true" /> {submitting ? 'Sending…' : 'Send report'}
           </button>
-          <p className="cmp-muted">If the connection drops, press Send again: the same report is never stored twice.</p>
+          <p className="cmp-muted">No signal? Send anyway: the report is saved on this phone and goes automatically when there is signal, never twice.</p>
         </form>
       ) : (
         <section className="cmp-card cmp-sent" aria-live="polite">
-          <h2><CircleCheck size={18} aria-hidden="true" /> Report {submitted.reportId} received</h2>
-          <p>{submitted.replayed ? 'This report had already reached us; nothing was duplicated.' : 'District responders can see it now. Keep your phone nearby.'}</p>
-          {submitted.unverified && <p className="cmp-muted">You reported without an account, so your identity is marked unverified. Responders will call the number you gave to confirm.</p>}
+          <h2><CircleCheck size={18} aria-hidden="true" /> Report {received.reportId} received</h2>
+          <p>{received.replayed ? 'This report had already reached us; nothing was duplicated.' : 'District responders can see it now. Keep your phone nearby.'}</p>
+          {received.unverified && <p className="cmp-muted">You reported without an account, so your identity is marked unverified. Responders will call the number you gave to confirm.</p>}
           {context && <AreaContextCard context={context} />}
           <button type="button" className="cmp-btn cmp-btn-quiet" onClick={reset}>Send another report</button>
         </section>
       )}
       {companion.audience === 'public' && <EmailAccessCard onChanged={() => setAccessVersion((v) => v + 1)} />}
-      <NotificationsPanel refreshKey={`${submitted?.reportId ?? ''}:${accessVersion}`} />
-      <MyReports refreshKey={`${submitted?.reportId ?? ''}:${accessVersion}`} />
+      <QuestionsPanel refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
+      <NotificationsPanel refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
+      <MyReports refreshKey={`${received?.reportId ?? ''}:${accessVersion}`} />
     </div>
   )
 }

@@ -36,7 +36,7 @@ export interface ReportRow {
   originKind: string
   verificationStatus: string
   reportedImpacts?: { peopleAffected: number | null; reportedInjuries: number | null; vulnerablePeople: number | null; peopleTrapped: number | null }
-  analysis?: { priority: Priority; score: number; confidence: number; factors: AnalysisFactor[]; unknownFactors?: AnalysisFactor[]; assessedAt: string; algorithmVersion: string } | null
+  analysis?: { priority: Priority; score: number; confidence: number; factors: AnalysisFactor[]; unknownFactors?: AnalysisFactor[]; assessedAt: string; algorithmVersion: string; reviewRequired?: boolean; reviewReasons?: string[] } | null
   priorityOverride?: { priority: Priority; previousPriority: Priority | null; reason: string; at: string; by: string } | null
 }
 
@@ -110,6 +110,9 @@ export interface OrderRow {
   released_at?: string | null
   superseded_by?: string | null
   reassignment_reason?: string | null
+  cancelled_at?: string | null
+  cancelled_by_label?: string | null
+  cancellation_reason?: string | null
 }
 
 export interface LinkRow { order_id: string; incident_id: string; order_priority: Priority }
@@ -196,7 +199,18 @@ export interface TaskRow {
 export interface AgentRow { agent: string; native_name: string; enabled: boolean; last_heartbeat_at: string | null; last_worker: string | null; responsibility?: string }
 export interface PolicyRow { action_type: string; agent: string; description: string; mode_real: string; mode_simulated: string; consequential: boolean; approver_role: string; guards?: Record<string, unknown> }
 export interface ControlsRow { global_mode_cap: string; reason: string | null; set_at: string }
-export interface ObservationRow { id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null }
+export interface ObservationRow {
+  id: string; source: string; district: string; latitude: number | null; longitude: number | null; observed_at: string; metrics: Record<string, unknown>; simulation_run_id: string | null
+  /** Environmental feeds (null on older rows): observed, model_estimate, forecast or satellite_pass. */
+  kind?: 'observed' | 'model_estimate' | 'forecast' | 'satellite_pass' | null
+  source_id?: string | null; source_time?: string | null; valid_until?: string | null; confidence?: number | null
+  area?: { bbox?: number[] } | null; attribution?: string | null
+}
+export interface EnvSourceRow {
+  source_id: string; label: string; state: 'available' | 'stale' | 'unavailable' | 'requires_credentials' | 'not_implemented'
+  checked_at: string; last_success_at: string | null; latest_data_time: string | null; message: string | null
+  attribution: string | null; licence: string | null; requires: string | null
+}
 export interface RiskRow { id: string; observation_id: string; district: string; level: string; score: number; reasons: unknown; algorithm_version: string; simulation_run_id: string | null; assessed_at: string }
 export interface SituationSummary {
   mode: string
@@ -219,7 +233,23 @@ export interface SystemHealth {
   reason: string | null
   agents: Array<{ agent: string; enabled: boolean; lastHeartbeatAt: string | null; lastWorker: string | null; ageSeconds: number | null; state: AgentLiveness }>
 }
-export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null }
+export interface SimulationRunRow { id: string; scenario: string; status: string; started_at: string; ended_at?: string | null; notes?: { whatif?: WhatIfNotes } | null }
+
+/** simulation_runs.notes.whatif, written by sim_whatif_start. */
+export interface WhatIfNotes {
+  kind: 'new_critical_incident' | 'unit_unavailable' | 'contradicting_report'
+  params: Record<string, unknown>
+  copiedAt: string
+  /** live unit id -> simulated unit id */
+  units: Record<string, string>
+  /** live primary report id -> simulated report id */
+  reports: Record<string, string>
+  /** simulated report id -> live incident id */
+  incidents: Record<string, string>
+  copiedOrders: number
+  restedBusyUnits: number
+  injected: Record<string, unknown>
+}
 
 /** Everything the workspace loads in one refresh. Sections that failed are null. */
 /** A field report a helper sent from the companion app (public.ops_field_reports, append-only). */
@@ -240,7 +270,39 @@ export interface FieldReportRow {
 export interface UnitSupplies { unitId: string; items: Record<string, number>; version: number; updatedAt: string }
 export interface FieldActivity { reports: FieldReportRow[]; supplies: UnitSupplies[] }
 
+/** NIRIKSHA quiet-area flag (public.niriksha_quiet_areas): information for a person, never proof of danger. */
+export interface QuietAreaRow {
+  id: number
+  place_key: string
+  locality: string
+  district: string
+  latest_report_id: string
+  simulation_run_id: string | null
+  status: 'open' | 'heard_from' | 'closed'
+  status_reason: string | null
+  status_at: string | null
+  significance: 'high' | 'moderate' | 'low' | null
+  significance_reasons: string[] | null
+  flagged_at: string
+  evidence: {
+    reportIds: string[]
+    reportCount: number
+    lastReportAt: string
+    quietMinutes: number
+    lastKnownTrapped: number | null
+    incidentIds: string[]
+    incidentId: string
+    risk: { level: string; kind: string | null; source: string; distanceKm: number | null } | null
+    access: Array<{ kind: 'blocked_road_report' | 'team_blocked'; reportId?: string; unitId?: string; summary?: string; at: string }>
+    unknown: string[]
+    clearsWhen: string[]
+  }
+}
+export interface CheckinAnswer { reportId: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null }
+
 export interface Snapshot {
+  /** Quiet areas flagged by NIRIKSHA, newest first. */
+  quietAreas: QuietAreaRow[] | null
   reports: ReportRow[] | null
   analyses: StoredAnalysisRow[] | null
   incidents: IncidentRow[] | null
@@ -258,6 +320,9 @@ export interface Snapshot {
   controls: ControlsRow | null
   observations: ObservationRow[] | null
   risks: RiskRow[] | null
+  /** Environmental feed records (rows with a kind), newest first. */
+  environment: ObservationRow[] | null
+  envSources: EnvSourceRow[] | null
   runs: SimulationRunRow[] | null
   /** Server-computed figures for the current dataset mode (public.ops_situation_summary). */
   situation: SituationSummary | null
@@ -336,9 +401,9 @@ export interface DismissalRow {
 }
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
+  quietAreas: null, reports: null, analyses: null, incidents: null, memberships: null, candidates: null, orders: null, links: null,
   units: null, actions: null, events: null, messages: null, tasks: null, agents: null, policies: null,
-  controls: null, observations: null, risks: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
+  controls: null, observations: null, risks: null, environment: null, envSources: null, runs: null, situation: null, health: null, field: null, unverified: null, loose: null, dismissals: null, notified: null,
 }
 
 // ---------------------------------------------------------------------------
@@ -539,6 +604,8 @@ export interface IncidentPicture {
   conflicts: PictureConflict[]
   unverifiedClaims: Array<{ claim: string; reports: string[]; statement: string }>
   missing: string[]
+  /** Reports held for human review against this incident, with what they contradict. */
+  pendingReviews?: Array<{ candidateId: number; reportId: string; matchedReportId: string; score: number | null; contradicts: boolean; conflicts: PictureConflict[] }>
   confidence: { value: number; factors: Array<{ factor: string; delta: number; explanation: string }> }
   reviewRequired: boolean
   reviewReasons: string[]
@@ -553,6 +620,8 @@ export interface ReportComparison {
   hard: number
   soft: number
   incidentConflicts: PictureConflict[]
+  /** NIRIKSHA's reading of the pair: corroborating, contradicting, unrelated or insufficient_evidence. */
+  relationship?: { relationship: 'corroborating' | 'contradicting' | 'unrelated' | 'insufficient_evidence'; why: string; sharedTerms: number | null }
 }
 
 const HISTORY_TONE = (item: HistoryItem): TimelineEntry['tone'] => {
@@ -622,6 +691,7 @@ export function buildTimeline(incident: IncidentView, events: EventRow[]): Timel
   }
   for (const o of incident.orders) {
     entries.push({ at: o.dispatched_at, kind: 'order', title: `${o.unit_name} assigned (${o.priority})`, detail: o.mission_brief, actor: o.assigned_by, tone: 'good', simulated: sim })
+    if (o.cancelled_at) entries.push({ at: o.cancelled_at, kind: 'order', title: `Dispatch ${o.id} cancelled; ${o.unit_name} released`, detail: o.cancellation_reason ?? null, actor: o.cancelled_by_label ?? null, tone: 'warn', simulated: sim })
     for (const log of o.field_logs ?? []) entries.push({ at: log.at, kind: 'field_log', title: log.stage ? `Field update: ${log.stage.replace(/_/g, ' ')}` : 'Field log', detail: log.text, actor: log.by, tone: 'neutral', simulated: sim })
   }
   for (const m of incident.messages) {
@@ -654,7 +724,7 @@ export const AGENT_ORDER = ['NIRIKSHA', 'TATPAR', 'RAKSHA', 'SANDESH'] as const
  * Per-agent summary. Liveness comes from the server (ops_system_health) when it is
  * loaded; the fallback uses the same 30 s healthy TTL so the two never disagree.
  */
-export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 30_000): AgentSummary[] {
+export function summariseAgents(s: Snapshot, now: number, liveWithinMs = 90_000): AgentSummary[] {
   const rows = new Map((s.agents ?? []).map((a) => [a.agent, a]))
   const server = new Map((s.health?.agents ?? []).map((a) => [a.agent, a.state]))
   return AGENT_ORDER.map((agent) => {
@@ -991,7 +1061,7 @@ export function decisionSla(createdAt: string, now: number): { minutes: number; 
 }
 
 /** Actions whose effect cannot be withdrawn, only superseded (reassigned or resolved). */
-export const IRREVERSIBLE_ACTIONS = new Set(['raksha.dispatch_unit', 'sandesh.public_alert'])
+export const IRREVERSIBLE_ACTIONS = new Set(['raksha.reassign_unit', 'raksha.dispatch_unit', 'sandesh.public_alert'])
 
 /** The glyph state for an agent: held when proposals wait for a person, degraded when not live or failing. */
 export function agentGlyphState(summary: Pick<AgentSummary, 'enabled' | 'heartbeat' | 'dead' | 'failedActions'>, heldCount: number): 'healthy' | 'degraded' | 'held' {
@@ -1049,4 +1119,156 @@ export function isTeamBlocked(field: FieldActivity | null, orderId: string | nul
 export function suppliesFor(field: FieldActivity | null, unitId: string | null | undefined): UnitSupplies | null {
   if (!field || !unitId) return null
   return field.supplies.find((s) => s.unitId === unitId) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Workflow: where an incident stands, from the records only
+// ---------------------------------------------------------------------------
+
+export type StageState = 'done' | 'waiting' | 'attention' | 'not_yet'
+export interface WorkflowStage { key: string; agent: string | null; label: string; state: StageState; detail: string }
+
+/** True when a pending match review for this incident records contradicting details. */
+/** Reports waiting for a person to say whether they duplicate an open incident (one per report). */
+/**
+ * A head count stated by an incident's reports. Linked reports describe the same incident, so their
+ * counts are not added together: the largest stated figure is shown, and disagreements between
+ * reports are listed by NIRIKSHA's comparison. Null when no report states the figure.
+ */
+export function reportedFigure(incident: IncidentView, key: 'peopleAffected' | 'peopleTrapped' | 'vulnerablePeople'): number | null {
+  const values = incident.members.map((m) => m.report?.reportedImpacts?.[key]).filter((v): v is number => typeof v === 'number')
+  return values.length ? Math.max(...values) : null
+}
+
+// ---------------------------------------------------------------------------
+// Earned autonomy: how often people agreed with each kind of agent proposal.
+// Advice only. A person changes a policy; nothing here changes one.
+// ---------------------------------------------------------------------------
+
+/** A reporter's answer to NIRIKSHA's question about a contradiction (no names or contact details). */
+export interface CandidateClarification { reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null }
+
+export interface DecidedAction { action_type: string; status: string; simulation_run_id: string | null; target_id: string; decided_at: string }
+export type AutonomyAdvice = 'by_design' | 'earned' | 'lost' | 'keep' | 'too_few'
+export interface AutonomyRecord {
+  actionType: string
+  agent: string
+  mode: string
+  consequential: boolean
+  approved: number
+  refusedAtFinalCheck: number
+  rejected: number
+  decisions: number
+  agreement: number | null
+  advice: AutonomyAdvice
+  suggestedMode: string | null
+  explanation: string
+}
+
+/** One step more or less independence: escalation < supervised < automatic. */
+const AUTONOMY_LADDER = ['escalation', 'supervised', 'automatic']
+export const AUTONOMY_RULES = { minToEarn: 20, earnAt: 0.95, minToLose: 10, loseBelow: 0.8 } as const
+
+/**
+ * The track record of every action type, from decisions people made on agent proposals. Staging
+ * test fixtures do not count; live work and simulation drills do. Approved means the person agreed,
+ * even if the final safety check then refused it (counted separately). Cancelled proposals, closed
+ * without a decision on their merits, do not count. Consequential actions (a team, a public alert,
+ * confirming a report) are never suggested for more independence: they stay with people by design.
+ */
+export function earnedAutonomy(decided: DecidedAction[], reports: ReportRow[], policies: PolicyRow[]): AutonomyRecord[] {
+  const summary = new Map(reports.map((r) => [r.id, r.summary]))
+  const counted = decided.filter((a) => datasetOf(a.simulation_run_id, a.target_id, summary.get(a.target_id) ?? null) !== 'test_fixture')
+  return policies.map((p) => {
+    const mine = counted.filter((a) => a.action_type === p.action_type)
+    const approved = mine.filter((a) => a.status === 'executed' || a.status === 'failed').length
+    const refusedAtFinalCheck = mine.filter((a) => a.status === 'failed').length
+    const rejected = mine.filter((a) => a.status === 'rejected').length
+    const decisions = approved + rejected
+    const agreement = decisions ? approved / decisions : null
+    const step = AUTONOMY_LADDER.indexOf(p.mode_real)
+    const pct = agreement === null ? '' : `${Math.round(agreement * 100)}%`
+    const record = { actionType: p.action_type, agent: p.agent, mode: p.mode_real, consequential: p.consequential, approved, refusedAtFinalCheck, rejected, decisions, agreement }
+    if (p.consequential) {
+      return { ...record, advice: 'by_design' as const, suggestedMode: null,
+        explanation: decisions ? `People agreed with ${approved} of ${decisions} proposals (${pct}). It stays with a person by design, whatever the record.` : 'It stays with a person by design.' }
+    }
+    if (agreement !== null && decisions >= AUTONOMY_RULES.minToLose && agreement < AUTONOMY_RULES.loseBelow && step > 0) {
+      return { ...record, advice: 'lost' as const, suggestedMode: AUTONOMY_LADDER[step - 1],
+        explanation: `People rejected ${rejected} of ${decisions} proposals (agreement ${pct}). Consider a stricter mode until the agent's proposals improve.` }
+    }
+    if (decisions < AUTONOMY_RULES.minToEarn) {
+      return { ...record, advice: 'too_few' as const, suggestedMode: null,
+        explanation: `${decisions} of the ${AUTONOMY_RULES.minToEarn} decisions needed before any change is suggested.` }
+    }
+    if (agreement !== null && agreement >= AUTONOMY_RULES.earnAt && step >= 0 && step < AUTONOMY_LADDER.length - 1) {
+      return { ...record, advice: 'earned' as const, suggestedMode: AUTONOMY_LADDER[step + 1],
+        explanation: `People agreed with ${approved} of ${decisions} proposals (${pct}). A person may consider letting it run ${AUTONOMY_LADDER[step + 1]}.` }
+    }
+    return { ...record, advice: 'keep' as const, suggestedMode: null, explanation: `People agreed with ${approved} of ${decisions} proposals (${pct}). No change suggested.` }
+  })
+}
+
+export function reportsToMatch(incidents: IncidentView[], scope: Scope): string[] {
+  return [...new Set(incidents.filter((i) => i.open && inScope(i.simulated, scope)).flatMap((i) => i.candidates).filter((c) => c.decision === 'pending').map((c) => c.report_id))]
+}
+
+export function hasContradictingReview(candidates: CandidateRow[]): boolean {
+  return candidates.some((c) => c.decision === 'pending' && Array.isArray(c.reasons)
+    && (c.reasons as unknown[]).some((r) => typeof r === 'string' && r.startsWith('conflicting details')))
+}
+
+/**
+ * The citizen -> NIRIKSHA -> TATPAR -> RAKSHA -> person -> responder -> SANDESH -> citizen path
+ * for one incident. Every state is read from stored records (reports, decisions, orders, field
+ * reports, notifications); nothing is assumed. "waiting" means a person must act.
+ */
+export function workflowStages(incident: IncidentView, history: IncidentHistory | null): WorkflowStage[] {
+  const items = history?.items ?? []
+  const decisions = (type: string) => items.filter((i) => i.kind === 'decision' && i.title === type)
+  const stateOf = (list: HistoryItem[]): StageState =>
+    list.some((d) => d.outcome === 'executed') ? 'done'
+      : list.some((d) => d.outcome === 'awaiting_approval' || d.outcome === 'escalated') ? 'waiting'
+      : list.some((d) => d.outcome === 'failed') ? 'attention' : 'not_yet'
+  const primary = incident.primary?.report ?? null
+  const recorded = incident.primary?.analysis ?? null
+  const reports = incident.members.filter((m) => m.report)
+  const picture = history?.picture ?? null
+  const pendingContradicting = (picture?.pendingReviews ?? []).some((p) => p.contradicts) || hasContradictingReview(incident.candidates)
+  const assess = decisions('tatpar.assess_incident')
+  const recommend = decisions('raksha.dispatch_unit')
+  const noUnit = decisions('raksha.no_suitable_unit')
+  const order = incident.orders[0] ?? null
+  const fieldItems = items.filter((i) => i.kind === 'field' || i.kind === 'claim')
+  const notes = items.filter((i) => i.kind === 'notification')
+  const read = notes.filter((n) => n.outcome?.endsWith('· read')).length
+  const resolved = ['resolved', 'closed'].includes(incident.status)
+  const humanRecommendation = recommend.find((d) => d.outcome === 'executed')
+
+  return [
+    { key: 'reported', agent: null, label: 'Citizen report', state: reports.length ? 'done' : 'not_yet',
+      detail: reports.length ? `${reports.length} report${reports.length === 1 ? '' : 's'}` : 'No report' },
+    { key: 'grouped', agent: 'NIRIKSHA', label: 'Grouped into this incident', state: 'done',
+      detail: incident.history.map((h) => `${h.report_id} ${h.cause.replace(/_/g, ' ')}`).join(', ') || incident.id },
+    { key: 'compared', agent: 'NIRIKSHA', label: 'Reports compared',
+      state: !picture ? 'not_yet' : pendingContradicting || picture.conflicts.some((c) => c.severity === 'hard') ? 'attention' : 'done',
+      detail: !picture ? 'No comparison yet' : pendingContradicting ? 'A contradicting report waits for review' : picture.conflicts.length ? `${picture.conflicts.length} conflicting detail(s)` : 'No conflicts' },
+    // The assessment TATPAR recorded (not a live recalculation, which can differ once a dispatch is resolved).
+    { key: 'assessed', agent: 'TATPAR', label: 'Urgency assessed', state: recorded ? 'done' : stateOf(assess),
+      detail: recorded ? `${recorded.suggested_priority} · score ${recorded.score} (recorded)` : stateOf(assess) === 'waiting' ? 'Assessment waiting for a person' : 'Not assessed yet' },
+    { key: 'verified', agent: null, label: 'Report verified by a person', state: primary?.verificationStatus === 'verified' ? 'done' : 'waiting',
+      detail: primary?.verificationStatus ?? 'unknown' },
+    { key: 'recommended', agent: 'RAKSHA', label: 'Response recommended',
+      state: !order && noUnit.length && !recommend.some((d) => d.outcome === 'awaiting_approval') ? 'attention'
+        : recommend.length === 0 ? (order ? 'done' : 'not_yet') : stateOf(recommend) === 'not_yet' ? 'attention' : stateOf(recommend),
+      detail: !order && noUnit.length && !recommend.some((d) => d.outcome === 'awaiting_approval') ? 'No suitable unit is free: see RAKSHA'
+        : recommend.length === 0 ? (order ? 'Dispatched directly by a person' : 'After verification') : recommend.at(-1)?.approval ?? '' },
+    { key: 'dispatched', agent: null, label: 'Dispatch approved by a person', state: order ? 'done' : recommend.some((d) => d.outcome === 'awaiting_approval') ? 'waiting' : 'not_yet',
+      detail: order ? `${order.unit_name} · ${humanRecommendation?.approval ?? `by ${order.assigned_by}`}` : 'No dispatch yet' },
+    { key: 'responder', agent: null, label: 'Responder on it', state: fieldItems.length ? 'done' : 'not_yet',
+      detail: fieldItems.length ? fieldItems[0].title : 'No field update yet' },
+    { key: 'notified', agent: 'SANDESH', label: 'Citizen notified in the app', state: notes.length ? 'done' : 'not_yet',
+      detail: notes.length ? `${notes.length} notification${notes.length === 1 ? '' : 's'} · ${read} read` : 'None yet' },
+    { key: 'resolved', agent: null, label: 'Resolved', state: resolved ? 'done' : 'not_yet', detail: incident.status.replace(/_/g, ' ') },
+  ]
 }

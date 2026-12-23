@@ -29,7 +29,9 @@ async function snapshot(t) {
   const out = {}
   for (const [table, key] of Object.entries(UNCHANGED)) {
     const rows = await t.query(
-      `select (to_jsonb(x) - 'incident_id' - 'source_event_id' - 'logical_key')::text as row
+      // Columns added by later migrations (empty on existing rows) are not part of the comparison.
+      `select (to_jsonb(x) - 'incident_id' - 'source_event_id' - 'logical_key'
+                 - 'cancelled_at' - 'cancelled_by' - 'cancelled_by_label' - 'cancellation_reason')::text as row
        from public.${table} x order by ${key}`)
     out[table] = rows.map((r) => r.row)
   }

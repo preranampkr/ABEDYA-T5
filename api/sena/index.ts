@@ -191,7 +191,8 @@ async function callDispatchRpc(
     | 'sena_reassign_unit'
     | 'sena_resolve_dispatch'
     | 'sena_update_dispatch_stage'
-    | 'sena_append_field_log',
+    | 'sena_append_field_log'
+    | 'ops_cancel_dispatch',
   args: Record<string, unknown>,
 ): Promise<DispatchRpcResult> {
   const { data, error } = await auth.db.rpc(fn, args)
@@ -288,6 +289,34 @@ async function handleDispatch(auth: AuthenticatedContext, req: IncomingMessage, 
   })
 }
 
+/**
+ * A person stands down an active dispatch with a reason. Idempotent (Idempotency-Key) and
+ * dataset-checked; the unit is released and the report returns to review in one transaction.
+ */
+async function handleCancel(auth: AuthenticatedContext, req: IncomingMessage, body: Record<string, unknown>, res: ServerResponse) {
+  const incidentId = requiredString(body, 'incidentId')
+  const expectedOrderId = requiredString(body, 'expectedOrderId')
+  const reason = requiredString(body, 'reason')
+  if (!incidentId || !expectedOrderId || !reason) {
+    throw new SenaRequestError(400, 'invalid_input', 'incidentId, expectedOrderId and reason are required.')
+  }
+  const key = readIdempotencyKey(req, body)
+  if (!key.ok) throw new SenaRequestError(400, key.code, key.message)
+  const result = await callDispatchRpc(auth, 'ops_cancel_dispatch', {
+    p_idempotency_key: key.key,
+    p_incident_id: incidentId,
+    p_expected_order_id: expectedOrderId,
+    p_reason: reason,
+    p_dataset_mode: typeof body.datasetMode === 'string' ? body.datasetMode : 'live_demo',
+  })
+  markReplay(res, result.replayed === true, result.requestHash)
+  sendJson(res, 200, {
+    order: mapDispatch(result.order as DbDispatchRow),
+    incidentStatus: result.incidentStatus,
+    replayed: result.replayed === true,
+  })
+}
+
 async function handleReassign(auth: AuthenticatedContext, body: Record<string, unknown>, res: ServerResponse) {
   const incidentId = requiredString(body, 'incidentId')
   const expectedOrderId = requiredString(body, 'expectedOrderId')
@@ -381,6 +410,7 @@ export function createSenaHandler(authenticate: SenaAuthenticator = authenticate
         const action = typeof body.action === 'string' ? body.action : 'dispatch'
         if (action === 'log') return await handleLog(auth, body, res)
         if (action === 'reassign') return await handleReassign(auth, body, res)
+        if (action === 'cancel') return await handleCancel(auth, req, body, res)
         if (action === 'dispatch') return await handleDispatch(auth, req, body, res)
         throw new SenaRequestError(400, 'invalid_input', `Unknown SENA action "${action}".`)
       }

@@ -13,6 +13,9 @@ export const AGENT_IDENTITY: Record<string, { icon: LucideIcon; role: string; sh
 const ACTION_PHRASE: Record<string, string> = {
   'raksha.dispatch_unit': 'Send a rescue team',
   'raksha.review_response': 'Review the response (priority rise or blocked team)',
+  'raksha.no_suitable_unit': 'No suitable unit is free: a person must arrange the response',
+  'raksha.reassign_unit': 'Replace the blocked unit with a better placed one',
+  'raksha.reinforce': 'Units that could reinforce (advice; arranged by a person)',
   'tatpar.verify_incident': 'Confirm the report is genuine',
   'tatpar.assess_incident': 'Assess severity',
   'tatpar.review_incident_priority': 'Review the incident priority',
@@ -27,4 +30,4 @@ export function actionPhrase(actionType: string): string {
 }
 
 /** Severity colours shared by the map, the incident list and the legend. */
-export const SEVERITY_COLOUR: Record<string, string> = { critical: '#ff5d5d', high: '#ff9f43', medium: '#f4cf63', low: '#8fd17a' }
+export const SEVERITY_COLOUR: Record<string, string> = { critical: '#e04438', high: '#e98a32', medium: '#d9d5ca', low: '#8a877f' }

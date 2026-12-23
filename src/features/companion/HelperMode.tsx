@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Ban, CheckCheck, ClipboardList, FlaskConical, Hand, Inbox, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, Truck, Users,
+  Ban, CheckCheck, ClipboardList, FileSearch, FlaskConical, Hand, Inbox, LifeBuoy, MapPin, Navigation, Package, RefreshCw, Save, ShieldAlert, Truck, Users,
 } from 'lucide-react'
-import type { Assignment, DatasetMode, FieldStatus } from './api'
+import type { Assignment, DatasetMode, FieldStatus, IncidentEvidence } from './api'
 import { SUPPLY_ITEMS, type SupplyItem } from './supplies'
 import { CompanionError } from './errors'
 import { useCompanionSource } from './source'
+import { OutboxPanel } from './OutboxPanel'
+import { isOffline, useOutbox } from './useOutbox'
+
+// The last assignments seen, so a responder who loses signal still sees where to go.
+const ASSIGNMENTS_CACHE = 'abhedya.companion.assignments.v1'
+const cacheAssignments = (mode: DatasetMode, items: Assignment[]) => {
+  try { localStorage.setItem(`${ASSIGNMENTS_CACHE}:${mode}`, JSON.stringify({ at: new Date().toISOString(), items })) } catch { /* storage blocked */ }
+}
+const cachedAssignments = (mode: DatasetMode): { at: string; items: Assignment[] } | null => {
+  try { return JSON.parse(localStorage.getItem(`${ASSIGNMENTS_CACHE}:${mode}`) ?? 'null') } catch { return null }
+}
 
 const SUPPLY_LABEL: Record<SupplyItem, string> = {
   life_jackets: 'Life jackets', drinking_water_litres: 'Drinking water (L)', food_packets: 'Food packets',
@@ -36,8 +47,18 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
   const [mode, setMode] = useState<DatasetMode>('live_demo')
   const [items, setItems] = useState<Assignment[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [staleSince, setStaleSince] = useState<string | null>(null)
+  const box = useOutbox(companion)
   const load = useCallback(async () => {
-    try { setItems(await companion.assignments(mode)); setError(null) } catch (e) { setError(e instanceof Error ? e.message : 'Could not load assignments') }
+    try {
+      const fresh = await companion.assignments(mode)
+      setItems(fresh); setError(null); setStaleSince(null)
+      if (companion.kind === 'live') cacheAssignments(mode, fresh)
+    } catch (e) {
+      const cached = companion.kind === 'live' ? cachedAssignments(mode) : null
+      if (cached) { setItems((now) => now ?? cached.items); setStaleSince((s) => s ?? cached.at); setError(null) }
+      else setError(e instanceof Error ? e.message : 'Could not load assignments')
+    }
   }, [mode, companion])
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0)
@@ -47,6 +68,8 @@ export default function HelperMode({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="cmp-stack">
+      <OutboxPanel box={box} kind="field_update" />
+      {staleSince && <p className="cmp-note">No connection: showing assignments as of {new Date(staleSince).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. They may have changed.</p>}
       <div className="cmp-toolbar">
         <h2><ClipboardList size={18} aria-hidden="true" /> {isAdmin ? 'Active dispatches' : 'Your assigned incidents'}</h2>
         {isAdmin && (
@@ -151,21 +174,33 @@ function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMo
   const [note, setNote] = useState('')
   const [rescued, setRescued] = useState('')
   const closed = !a.order || ['resolved', 'cancelled'].includes(a.order.status)
+  const box = useOutbox(companion)
 
   const send = async (status: FieldStatus) => {
     if (!a.order) return
     if (status === 'blocked' && note.trim().length < 3) { setMessage({ kind: 'error', text: 'Say what is blocking the team (at least a few words).' }); return }
     if (status === 'rescued' && rescued === '') { setMessage({ kind: 'error', text: 'Enter how many people were rescued (0 if none).' }); return }
+    const update = {
+      incidentId: a.reportId, expectedOrderId: a.order.id, status, datasetMode: mode,
+      ...(note.trim() ? { note: note.trim() } : {}),
+      ...(status === 'rescued' ? { rescuedCount: Number(rescued) } : {}),
+    }
+    // No signal: saved on the phone and sent in order later, with the key of this attempt.
+    const keep = () => {
+      if (!box.available || !companion.prepare) return false
+      box.queue(companion.prepare('field_update', update), `${FIELD_LABEL[status]} · ${a.summary.slice(0, 60)}`)
+      setMessage({ kind: 'error', text: `No connection: "${FIELD_LABEL[status]}" is saved on this phone and NOT SENT YET. It goes automatically when there is signal.` })
+      setNote(''); setRescued('')
+      return true
+    }
+    if (isOffline() && keep()) return
     setBusy(true); setMessage(null)
     try {
-      const r = await companion.fieldUpdate({
-        incidentId: a.reportId, expectedOrderId: a.order.id, status, datasetMode: mode,
-        ...(note.trim() ? { note: note.trim() } : {}),
-        ...(status === 'rescued' ? { rescuedCount: Number(rescued) } : {}),
-      })
+      const r = await companion.fieldUpdate(update)
       setMessage({ kind: 'ok', text: `${FIELD_LABEL[status]} recorded${r.replayed ? ' (already received; not applied twice)' : ''}. Dispatch is now ${STAGE_LABEL[r.order.status] ?? r.order.status}; unit ${r.unitStatus}.` })
       setNote(''); setRescued('')
     } catch (e) {
+      if (e instanceof CompanionError && e.code === 'network_error' && keep()) return
       setMessage({ kind: 'error', text: explain(e) })
     } finally {
       setBusy(false)
@@ -219,8 +254,48 @@ function AssignmentCard({ a, mode, onChanged }: { a: Assignment; mode: DatasetMo
       )}
       {message && <p className={message.kind === 'ok' ? 'cmp-ok' : 'cmp-error'} role={message.kind === 'ok' ? 'status' : 'alert'}>{message.kind === 'ok' && <CheckCheck size={14} aria-hidden="true" />} {message.text}</p>}
 
+      <EvidencePanel reportId={a.reportId} mode={mode} />
       {a.order && a.unit && !closed && <SuppliesEditor a={a} mode={mode} onChanged={onChanged} />}
     </article>
+  )
+}
+
+const VERIFICATION_LABEL: Record<string, string> = { verified: 'Verified by staff', unverified: 'Not verified yet', rejected: 'Rejected by staff' }
+
+/** Read-only: what is verified, confirmed, disputed and unknown. Loads when opened. */
+function EvidencePanel({ reportId, mode }: { reportId: string; mode: DatasetMode }) {
+  const companion = useCompanionSource()
+  const [state, setState] = useState<{ kind: 'idle' | 'loading' } | { kind: 'ok'; e: IncidentEvidence } | { kind: 'error'; text: string }>({ kind: 'idle' })
+  if (!companion.evidence) return null
+  const load = async () => {
+    setState({ kind: 'loading' })
+    try { setState({ kind: 'ok', e: await companion.evidence!(reportId, mode) }) }
+    catch (error) { setState({ kind: 'error', text: error instanceof CompanionError ? error.message : 'Could not load the evidence.' }) }
+  }
+  const e = state.kind === 'ok' ? state.e : null
+  return (
+    <details className="cmp-supplies cmp-evidence" onToggle={(ev) => { if ((ev.target as HTMLDetailsElement).open && state.kind === 'idle') void load() }}>
+      <summary><FileSearch size={16} aria-hidden="true" /> What we know {e && e.checks.length > 0 && <span className="cmp-tag is-high"><ShieldAlert size={12} aria-hidden="true" /> {e.checks.length} to check</span>}</summary>
+      {state.kind === 'loading' && <p className="cmp-muted">Loading…</p>}
+      {state.kind === 'error' && <p className="cmp-error" role="alert">{state.text}</p>}
+      {e && (
+        <div className="cmp-evidence-body">
+          <p className="cmp-tags">
+            <span className={`cmp-tag ${e.report.verification === 'verified' ? 'is-ok' : 'is-high'}`}>{VERIFICATION_LABEL[e.report.verification] ?? e.report.verification}</span>
+            {e.report.identityUnverified && <span className="cmp-tag is-high">Reporter identity unverified</span>}
+          </p>
+          <dl className="cmp-facts">
+            <div><dt>Reported</dt><dd>{e.report.peopleTrapped ?? 'unknown'} trapped · {e.report.injured ?? 'unknown'} injured · {e.report.vulnerable ?? 'unknown'} vulnerable{e.report.needs.length ? ` · needs: ${e.report.needs.join(', ')}` : ''}</dd></div>
+            {e.assessment && <div><dt>TATPAR priority</dt><dd>{e.assessment.priority} ({e.assessment.score}/100, confidence {Math.round(e.assessment.confidence * 100)}%){e.assessment.reviewRequired ? ' · a person is asked to check it' : ''}</dd></div>}
+            {e.picture && <div><dt>NIRIKSHA</dt><dd>{e.picture.summary} ({e.picture.reportCount} report{e.picture.reportCount === 1 ? '' : 's'} from {e.picture.reporterCount} reporter{e.picture.reporterCount === 1 ? '' : 's'})</dd></div>}
+          </dl>
+          {e.checks.length > 0 && <><h4>Check on arrival</h4><ul className="cmp-evidence-list is-warn">{e.checks.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          {e.picture && e.picture.confirmed.length > 0 && <><h4>Confirmed by more than one reporter</h4><ul className="cmp-evidence-list">{e.picture.confirmed.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          {e.picture && e.picture.unknown.length > 0 && <><h4>Not known</h4><ul className="cmp-evidence-list">{e.picture.unknown.map((c) => <li key={c}>{c}</li>)}</ul></>}
+          <p className="cmp-muted">Read-only. Reporter contact details are not shown here. <button type="button" className="cmp-link" onClick={() => void load()}>Refresh</button></p>
+        </div>
+      )}
+    </details>
   )
 }
 
