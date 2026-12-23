@@ -101,6 +101,28 @@ function QuietAreaCard({ area }: { area: QuietAreaRow }) {
   )
 }
 
+/** The silence NIRIKSHA waits for before flagging, and (administrators) an audited way to change it. */
+function QuietWait() {
+  const { snapshot, role, run } = useOps()
+  const policy = (snapshot.policies ?? []).find((p) => p.action_type === 'niriksha.flag_quiet_area')
+  const current = Number((policy?.guards as Record<string, unknown> | undefined)?.quiet_minutes ?? 60)
+  const [minutes, setMinutes] = useState(current)
+  if (!policy) return null
+  return (
+    <div className="ops-row">
+      <span className="ops-muted">Flags an area after <strong>{current} min</strong> of silence (plus the other conditions).</span>
+      {role === 'admin' && (
+        <ReasonAction label="Change wait" tone="neutral" placeholder="Why change it? (recorded)"
+          onSubmit={(reason) => run('change quiet-area wait', () => ops.setQuietWait(minutes, reason))}>
+          <label className="ops-muted">Minutes (5 to 240){' '}
+            <input type="number" min={5} max={240} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} style={{ width: '5rem' }} />
+          </label>
+        </ReasonAction>
+      )}
+    </div>
+  )
+}
+
 /** NIRIKSHA's quiet areas: where reports stopped while conditions or access got worse. */
 export function QuietAreasPanel() {
   const { loadedAt, errors } = useOps()
@@ -110,8 +132,10 @@ export function QuietAreasPanel() {
   return (
     <Panel title="Quiet areas" agent="NIRIKSHA"
       subtitle="Places that were reporting and went silent while risk or access got worse. Silence alone never flags; a flag is a reason to find out, not proof of danger or of safety. Nothing here sends a team."
-      loading={loadedAt === null} error={errors.quietAreas ?? null} empty={areas.length === 0} emptyText="No area has gone quiet.">
+      loading={loadedAt === null} error={errors.quietAreas ?? null}>
       <div className="ops-stack">
+        <QuietWait />
+        {areas.length === 0 && <p className="ops-muted">No area has gone quiet.</p>}
         {open.map((a) => <QuietAreaCard key={a.id} area={a} />)}
         {closed.length > 0 && (
           <details className="ops-details">

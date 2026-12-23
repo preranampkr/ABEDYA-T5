@@ -157,6 +157,8 @@ export const ops = {
   // NIRIKSHA helper decisions.
   /** Check-in answers for a quiet area (staff only, no contact details). */
   quietAreaCheckins: (areaId: number) => callRpc('niriksha_quiet_area_checkins', { p_area_id: areaId }) as Promise<CheckinAnswer[] | null>,
+  /** Administrators: how long an area must be silent before NIRIKSHA flags it (5 to 240 min, audited). */
+  setQuietWait: (minutes: number, reason: string) => callOutcomeRpc('set_quiet_area_wait', { p_minutes: minutes, p_reason: requireReason(reason) }),
   closeQuietArea: (areaId: number, reason: string) => callOutcomeRpc('niriksha_close_quiet_area', { p_area_id: areaId, p_reason: requireReason(reason) }),
   confirmMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_confirm_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),
   rejectMatch: (candidateId: number, note: string) => callOutcomeRpc('niriksha_reject_match', { p_candidate_id: candidateId, p_note: requireReason(note, 'a note') }),

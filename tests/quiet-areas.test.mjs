@@ -177,3 +177,29 @@ test('significance rules', () => {
   assert.equal(quietSignificance({ ...base, lastKnownTrapped: 6, access: [{}] }).significance, 'high')
   assert.equal(quietSignificance({ ...base, lastKnownTrapped: 1, risk: { level: 'high' }, quietMinutes: 130 }).significance, 'high')
 })
+
+test('the quiet-area wait is an audited administrator setting between 5 and 240 minutes', async () => {
+  const helper = await t.createUser({ role: 'helper', displayName: 'Helper' })
+  const set = async (who, minutes, reason = 'Filming the demo') => (await t.rpc(who, 'set_quiet_area_wait', { p_minutes: minutes, p_reason: reason })).data
+  assert.equal((await set(helper, 5)).code, 'forbidden')
+  assert.equal((await set(asha, 5)).code, 'forbidden')
+  assert.equal((await set(officer, 4)).code, 'invalid_input')
+  assert.equal((await set(officer, 241)).code, 'invalid_input')
+  assert.equal((await set(officer, 5, 'x')).code, 'invalid_input')
+  assert.deepEqual(await set(officer, 5), { ok: true, quietMinutes: 5, previous: 60 })
+  const [policy] = await t.query(`select mode_real, guards from public.execution_policies where action_type = 'niriksha.flag_quiet_area'`)
+  assert.deepEqual([policy.mode_real, policy.guards.quiet_minutes], ['automatic', 5], 'only the wait changes')
+  const [audit] = await t.query(`select changed_fields from public.audit_records where action = 'quiet_area_wait_changed' order by created_at desc limit 1`)
+  assert.deepEqual(audit.changed_fields, { from: 60, to: 5, reason: 'Filming the demo' })
+  assert.equal((await scan()).quietMinutes, 5, 'the scan uses the new wait')
+
+  // With a 5-minute wait, an area silent for 10 minutes is flagged.
+  const a = await submit(asha, { locality: 'Ambalpady', lat: 17.0, summary: 'Ambalpady temple lane flooded, 3 people stuck', trapped: 3 })
+  const b = await submit(ravi, { locality: 'Ambalpady', lat: 17.0003, summary: 'Three people stuck in Ambalpady temple lane', trapped: 3 })
+  const road = await submit(other, { locality: 'Ambalpady main road', lat: 17.006, category: 'blocked_road', summary: 'Ambalpady main road under water' })
+  await minutesAgo([a, b, road], 10)
+  assert.equal((await scan()).detected, 1)
+  await worker()
+  assert.ok((await areas()).some((x) => x.locality === 'Ambalpady'))
+  assert.deepEqual(await set(officer, 60, 'Filming done'), { ok: true, quietMinutes: 60, previous: 5 })
+})
