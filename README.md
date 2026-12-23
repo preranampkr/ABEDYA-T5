@@ -1,5 +1,7 @@
 # ABHEDYA
 
+[![CI](https://github.com/preranampkr/ABEDYA-T5/actions/workflows/ci.yml/badge.svg?branch=feat%2Fautonomous-agents)](https://github.com/preranampkr/ABEDYA-T5/actions/workflows/ci.yml)
+
 **A flood-response platform where four AI agents sort the chaos and people make the calls.**
 
 In a flood, a control room is flooded too: with repeated reports, stories that change as the water
@@ -65,7 +67,7 @@ Citizen app ──► report ──► database event ──► orchestrator ─
   passes (Copernicus, Element 84 Earth Search, NASA CMR). It is context for a person only: an
   unverified environmental alert never causes a dispatch.
 
-Full details: [docs/AGENTS.md](./docs/AGENTS.md) (agents, events, execution modes, matching rules,
+Diagrams: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md). Full details: [docs/AGENTS.md](./docs/AGENTS.md) (agents, events, execution modes, matching rules,
 reliability, simulation).
 
 ## Where to look
@@ -95,7 +97,8 @@ reliability, simulation).
   (now: different names are never merged on their own), and 232 reviews burying the officer.
 - **Concurrency tests** (`npm run test:concurrency`) need a full PostgreSQL server (`TEST_PG_URL`) and
   are skipped without one.
-- `npm run verify` runs the type check, lint, build and tests together.
+- `npm run verify` runs the type check, lint, build and tests together. GitHub Actions runs lint,
+  build and every test on each push ([.github/workflows/ci.yml](./.github/workflows/ci.yml)).
 
 ## Run it
 
