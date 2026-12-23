@@ -69,7 +69,7 @@ export interface MyReport {
 export type NotificationKind = 'report_received' | 'under_review' | 'team_assigned' | 'team_on_the_way'
   | 'responder_update' | 'incident_resolved' | 'report_closed' | 'team_message' | 'clarification'
 /** A question NIRIKSHA asks about the citizen's own report when another report contradicts it. */
-export interface Clarification { id: number; reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null; open: boolean }
+export interface Clarification { id: number; kind?: 'contradiction' | 'checkin'; reportId: string; question: string; answer: 'yes' | 'no' | 'unsure' | null; askedAt: string; answeredAt: string | null; open: boolean }
 /** An in-app notification about the citizen's own report, recorded by the database when its status changed. */
 export interface CitizenNotification {
   id: number

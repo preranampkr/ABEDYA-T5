@@ -5,6 +5,9 @@ import { emailAccessState, requestEmailCode, signOutPublic, verifyEmailCode, typ
 import { useCompanionSource } from './source'
 
 const ANSWER_WORD = { yes: 'Yes', no: 'No', unsure: 'Not sure' } as const
+// A check-in asks "are you safe?": plain yes/no is too easy to misread under stress.
+const CHECKIN_WORD = { yes: "Yes, we're safe", no: 'No, we need help', unsure: 'Not sure' } as const
+const wordsFor = (q: Clarification) => (q.kind === 'checkin' ? CHECKIN_WORD : ANSWER_WORD)
 
 /**
  * NIRIKSHA's questions about the citizen's own reports, asked when another report about the same
@@ -49,11 +52,11 @@ export function QuestionsPanel({ refreshKey }: { refreshKey: string }) {
                 <span className="cmp-row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   {(['yes', 'no', 'unsure'] as const).map((v) => (
                     <button key={v} type="button" className={`cmp-btn ${q.answer === v ? 'cmp-btn-primary' : 'cmp-btn-quiet'}`} disabled={busy === q.id}
-                      aria-pressed={q.answer === v} onClick={() => void answer(q, v)}>{ANSWER_WORD[v]}</button>
+                      aria-pressed={q.answer === v} onClick={() => void answer(q, v)}>{wordsFor(q)[v]}</button>
                   ))}
                 </span>
-              ) : <span className="cmp-muted">{q.answer ? `You answered: ${ANSWER_WORD[q.answer]}. ` : ''}A person has decided. Thank you.</span>}
-              {q.open && q.answer && <span className="cmp-muted">You answered: {ANSWER_WORD[q.answer]}. You can change it until a person decides.</span>}
+              ) : <span className="cmp-muted">{q.answer ? `You answered: ${wordsFor(q)[q.answer]}. ` : ''}A person has decided. Thank you.</span>}
+              {q.open && q.answer && <span className="cmp-muted">You answered: {wordsFor(q)[q.answer]}. You can change it until a person decides.</span>}
             </div>
           </li>
         ))}
