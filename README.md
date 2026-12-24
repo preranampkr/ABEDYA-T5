@@ -4,6 +4,8 @@
 
 **A flood-response platform where four AI agents sort the chaos and people make the calls.**
 
+**Live demo:** [Command centre](https://abedya-t5-git-feat-autonomous-agents-beta-aeda.vercel.app/ops) (officer sign-in required) · [Citizen app](https://abedya-t5-git-feat-autonomous-agents-beta-aeda.vercel.app/). This runs on a staging database with simulated incidents, not real emergencies.
+
 In a flood, a control room is flooded too: with repeated reports, stories that change as the water
 rises, messages that contradict each other, and places that suddenly go silent. ABHEDYA's agents group duplicate reports, score
 urgency with reasons you can read, propose the right rescue team and keep citizens informed. Anything
