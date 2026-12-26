@@ -44,11 +44,15 @@ before(async () => {
   const url = new URL(URL_TEXT)
   url.pathname = `/${dbName}`
   pool = new pg.Pool({ connectionString: url.toString(), max: 12 })
+  // Dropping the database at the end ends its connections (57P01); that one error is expected.
+  const expected = (e) => { if (e?.code !== '57P01') throw e }
+  pool.on('error', expected)
+  pool.on('connect', (client) => client.on('error', expected))
   const setup = await pool.connect()
   try {
     // Supabase's own roles may already exist on a shared server; the stub only needs them present.
     await setup.query(SUPABASE_STUB.replace(/create role (\w+) nologin( bypassrls)?;/g,
-      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object then null; end $r$;`))
+      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object or unique_violation then null; end $r$;`))
     const dir = new URL('../../supabase/migrations/', import.meta.url)
     for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
       await setup.query(await readFile(new URL(file, dir), 'utf8'))
@@ -333,7 +337,10 @@ test('the test database is local and isolated', opts, async () => {
   const [row] = await q(`select current_database() as db, inet_server_addr()::text as addr, version() as v`)
   assert.equal(row.db, dbName)
   assert.match(row.db, /^abhedya_conc_/)
-  assert.ok(['127.0.0.1/32', '::1/128', null].includes(row.addr), row.addr)
+  // In GitHub Actions the server is a throwaway service container reached through localhost, so it
+  // reports its private container address. Anywhere else it must be loopback or a local socket.
+  const container = process.env.GITHUB_ACTIONS === 'true' && /^(172\.(1[6-9]|2\d|3[01])|10)\./.test(row.addr ?? '')
+  assert.ok(['127.0.0.1/32', '::1/128', null].includes(row.addr) || container, row.addr)
   console.log(`isolated database ${row.db} on ${row.addr ?? 'local socket'}: ${row.v.split(',')[0]}`)
 })
 

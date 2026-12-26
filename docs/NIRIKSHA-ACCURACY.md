@@ -1,7 +1,7 @@
 # NIRIKSHA accuracy test
 
 How well NIRIKSHA tells duplicate reports, different emergencies and contradictions apart, measured on
-47 labelled pairs of citizen reports.
+60 labelled pairs of citizen reports (47 original pairs, plus 13 added with the Phase 1 fingerprint).
 
 - Test: [`tests/niriksha-accuracy.test.mjs`](../tests/niriksha-accuracy.test.mjs), part of `npm test`.
 - Data: [`tests/fixtures/niriksha-pairs.mjs`](../tests/fixtures/niriksha-pairs.mjs). Short, informal
@@ -9,7 +9,30 @@ How well NIRIKSHA tells duplicate reports, different emergencies and contradicti
 - Path: the real one. Each report is submitted with `ops_submit_report`, then the worker runs the
   agents exactly as in the hosted demo, with every migration applied. Nothing is mocked.
 
-## Results
+## Phase 1: situation fingerprint (supabase/migrations/20270110000100_niriksha_fingerprint.sql)
+
+Each report now gets a fingerprint read from its text: people (head count, alone, family or house names,
+children, elderly, pregnant, disabled), the stage of the situation (water rising, trapped, higher up,
+being moved, safe) and a stated start time. Two reports are compared on place, time, people, stage,
+needs and text; each says agrees, compatible, conflicts or unknown. These checks can only make a result
+more careful: they never link anything the earlier rules would not link.
+
+| 60 pairs | Before | After |
+|---|---|---|
+| Wrong joins (different emergency or contradiction joined) | **3** | **0** |
+| Duplicates joined automatically / sent to a person / missed | 26 / 7 / 0 | 26 / 7 / 0 |
+| Different emergencies: a question to the officer / only shown as possibly related | 7 / 4 | 5 / 9 |
+| Contradictions sent to a person | 8 of 8 | 8 of 8 |
+
+The three wrong joins, found by the new pairs before any rule was written: "family of five" against
+"old man alone" at one temple tank (54), "thirty students" against "mother and baby" (56), and "Kamath
+family" against "Shetty family" (57; a name at the start of a sentence was skipped by the name guard).
+
+Kept on purpose: a changed number alone ("3 trapped", then "12 trapped") still links, and different
+family names go to a person, not only shown, because a name can be a landmark ("the Kamath house").
+The 7 duplicates sent to a person are unchanged: they lack GPS or have a different problem type.
+
+## Results (the original 47 pairs, before Phase 1)
 
 | Truth | Pairs | Result |
 |---|---|---|

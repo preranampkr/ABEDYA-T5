@@ -34,10 +34,14 @@ before(async () => {
   const url = new URL(URL_TEXT)
   url.pathname = `/${dbName}`
   pool = new pg.Pool({ connectionString: url.toString(), max: 12 })
+  // Dropping the database at the end ends its connections (57P01); that one error is expected.
+  const expected = (e) => { if (e?.code !== '57P01') throw e }
+  pool.on('error', expected)
+  pool.on('connect', (client) => client.on('error', expected))
   const setup = await pool.connect()
   try {
     await setup.query(SUPABASE_STUB.replace(/create role (\w+) nologin( bypassrls)?;/g,
-      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object then null; end $r$;`))
+      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object or unique_violation then null; end $r$;`))
     const dir = new URL('../../supabase/migrations/', import.meta.url)
     for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
       await setup.query(await readFile(new URL(file, dir), 'utf8'))
