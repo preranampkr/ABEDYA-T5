@@ -1,6 +1,7 @@
 # Type check, lint, build and every test on each push and pull request.
-# The tests run against PGlite (PostgreSQL in WebAssembly) with every migration applied, so no
-# database, secret or network service is needed. Nothing here deploys or touches staging.
+# The main tests run against PGlite (PostgreSQL in WebAssembly) with every migration applied, so no
+# database, secret or network service is needed; the concurrency job uses a throwaway PostgreSQL
+# service inside CI. Nothing here deploys or touches staging.
 name: CI
 
 on:
@@ -31,3 +32,37 @@ jobs:
         run: npm run build
       - name: Tests
         run: npm test
+
+  # The concurrency tests need a real PostgreSQL server (PGlite has one connection, so it cannot run
+  # two transactions at once). A throwaway server runs inside the CI job only; nothing outside it is
+  # touched. The tests create their own database there, apply every migration and drop it.
+  concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save pg
+      - name: Concurrency tests (must run, not skip)
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          npm run test:concurrency 2>&1 | tee concurrency.log
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -qE "^(ℹ|#) skipped 0$" concurrency.log || { echo "Concurrency tests were skipped"; exit 1; }
