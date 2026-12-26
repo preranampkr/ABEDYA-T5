@@ -34,6 +34,10 @@ before(async () => {
   const url = new URL(URL_TEXT)
   url.pathname = `/${dbName}`
   pool = new pg.Pool({ connectionString: url.toString(), max: 12 })
+  // Dropping the database at the end ends its connections (57P01); that one error is expected.
+  const expected = (e) => { if (e?.code !== '57P01') throw e }
+  pool.on('error', expected)
+  pool.on('connect', (client) => client.on('error', expected))
   const setup = await pool.connect()
   try {
     await setup.query(SUPABASE_STUB.replace(/create role (\w+) nologin( bypassrls)?;/g,
