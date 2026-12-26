@@ -48,7 +48,7 @@ before(async () => {
   try {
     // Supabase's own roles may already exist on a shared server; the stub only needs them present.
     await setup.query(SUPABASE_STUB.replace(/create role (\w+) nologin( bypassrls)?;/g,
-      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object then null; end $r$;`))
+      (_, role, bypass) => `do $r$ begin create role ${role} nologin${bypass ?? ''}; exception when duplicate_object or unique_violation then null; end $r$;`))
     const dir = new URL('../../supabase/migrations/', import.meta.url)
     for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
       await setup.query(await readFile(new URL(file, dir), 'utf8'))
