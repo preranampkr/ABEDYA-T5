@@ -82,7 +82,8 @@ test('NIRIKSHA accuracy on labelled report pairs', async () => {
     same: { total: by('same').length, joinedAutomatically: count((r) => r.truth === 'same' && r.result === 'joined'),
       sentToPerson: count((r) => r.truth === 'same' && ['review', 'flagged'].includes(r.result)), missed: count((r) => r.truth === 'same' && r.result === 'separate') },
     different: { total: by('different').length, keptSeparate: count((r) => r.truth === 'different' && r.result === 'separate'),
-      extraChecks: count((r) => r.truth === 'different' && ['review', 'flagged'].includes(r.result)), wrongJoins: count((r) => r.truth === 'different' && r.result === 'joined') },
+      extraChecks: count((r) => r.truth === 'different' && ['review', 'flagged'].includes(r.result)), 
+      questionsAsked: count((r) => r.truth === 'different' && r.result === 'review'), shownOnly: count((r) => r.truth === 'different' && r.result === 'flagged'), wrongJoins: count((r) => r.truth === 'different' && r.result === 'joined') },
     conflict: { total: by('conflict').length, sentToPerson: count((r) => r.truth === 'conflict' && r.result === 'review'),
       wrongJoins: count((r) => r.truth === 'conflict' && r.result === 'joined'), missed: count((r) => r.truth === 'conflict' && ['separate', 'flagged'].includes(r.result)) },
   }

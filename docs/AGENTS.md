@@ -57,6 +57,13 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   Anything weaker becomes its own incident plus a candidate for a helper
   (`niriksha_confirm_match` / `niriksha_reject_match`). Thresholds live in the
   `niriksha.consolidate_report` policy guards.
+- **Fingerprint and dimensions** (`niriksha_fingerprint`, `niriksha_compare_dimensions`): each report's
+  text is read into people, stage, stated time and needs (derived data in `niriksha_report_fingerprints`,
+  append-only; the report is never changed). After the rules above (`niriksha_score_pair_v1`), a people
+  or stage conflict turns a would-be link into a review; one person alone against three or more, or a
+  family against a group four times larger, is shown as possibly related without asking, unless the
+  reports contradict each other on a life-safety fact. A would-be link is also compared with the whole
+  incident (`niriksha_incident_profile`), so it cannot join through one similar report. No new links.
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.
