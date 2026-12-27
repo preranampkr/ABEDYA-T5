@@ -24,6 +24,8 @@ const emergencyTypes = [
 
 function EmergencyRequestForm() {
   const [location, setLocation] = useState('')
+  // The phone's fix, as filled in. If the person edits the text, it is no longer a device fix.
+  const [deviceFix, setDeviceFix] = useState<{ text: string; accuracyM: number } | null>(null)
   const [locationMessage, setLocationMessage] = useState('')
   const [notice, setNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -39,7 +41,9 @@ function EmergencyRequestForm() {
     setLocationMessage('Requesting location permission…')
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        setLocation(`${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`)
+        const text = `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+        setLocation(text)
+        setDeviceFix({ text, accuracyM: Math.round(coords.accuracy) })
         setLocationMessage('Coordinates added. You can edit this location before submitting.')
       },
       () => setLocationMessage('Location was not shared. Enter a location manually to continue.'),
@@ -75,17 +79,20 @@ function EmergencyRequestForm() {
       category = 'other'
     }
 
-    let lat = 13.3408
-    let lon = 74.7421
+    // Coordinates only when the person shared or typed them; a typed place name has none
+    // (never a default point, which would place every typed address in Udupi city).
+    let lat: number | undefined
+    let lon: number | undefined
     const match = location.match(/(-?\d+\.?\d*)[,\s]+(-?\d+\.?\d*)/)
     if (match) {
       const pLat = parseFloat(match[1])
       const pLon = parseFloat(match[2])
-      if (!isNaN(pLat) && !isNaN(pLon)) {
+      if (!isNaN(pLat) && !isNaN(pLon) && Math.abs(pLat) <= 90 && Math.abs(pLon) <= 180) {
         lat = pLat
         lon = pLon
       }
     }
+    const fromDevice = deviceFix !== null && deviceFix.text === location.trim() && lat !== undefined
 
     const draft: SanketReportDraft = {
       reportType: 'sos',
@@ -98,7 +105,8 @@ function EmergencyRequestForm() {
         district: 'Udupi',
         latitude: lat,
         longitude: lon,
-        source: match ? 'device' : 'manual',
+        source: fromDevice ? 'device' : 'manual',
+        ...(fromDevice ? { accuracyM: deviceFix.accuracyM } : {}),
       },
       summary: `EMERGENCY SOS: ${typeValue.toUpperCase()} - ${location}`,
       details: `Citizen submitted urgent SOS distress beacon from portal. Emergency Type: ${typeValue}. Location: ${location}. Immediate assistance requested.`,

@@ -122,6 +122,8 @@ export interface SanketReportDraft {
     latitude?: number
     longitude?: number
     source: 'manual' | 'device' | 'unverified'
+    /** GPS accuracy in metres, for an unedited device fix only. */
+    accuracyM?: number
   }
   reporter: {
     name: string

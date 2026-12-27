@@ -84,7 +84,7 @@ export default function VictimMode() {
       details: details.trim() || summary.trim(),
       location: {
         label: place.label.trim() || place.locality.trim(), locality: place.locality.trim(), taluk: place.taluk, district: place.district,
-        ...(coords ? { latitude: coords.lat, longitude: coords.lng, source: 'device' as const } : { source: 'manual' as const }),
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng, source: 'device' as const, accuracyM: coords.accuracy } : { source: 'manual' as const }),
       },
       ...(trapped ? { reportedImpacts: { peopleTrapped: Number(trapped) } } : {}),
       reporter: { name: name.trim(), phone: phone.trim(), contactPreference: 'phone' },
