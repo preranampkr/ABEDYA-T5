@@ -64,6 +64,12 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   family against a group four times larger, is shown as possibly related without asking, unless the
   reports contradict each other on a life-safety fact. A would-be link is also compared with the whole
   incident (`niriksha_incident_profile`), so it cannot join through one similar report. No new links.
+- **Place** (`niriksha_compare_place`, after `niriksha_score_pair_v2`): GPS accuracy stored with the
+  report, rivers between two reports and named places in their text, from OpenStreetMap reference
+  tables (`niriksha_osm_*`, staff read only; data (c) OpenStreetMap contributors, ODbL). Opposite banks
+  with no bridge nearby, a fix worse than 500 m, or a named place far from the report's own GPS turns a
+  would-be link into a review; different villages named without GPS are shown as possibly related.
+  No live lookups, and no new links.
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.

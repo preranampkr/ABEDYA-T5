@@ -33,13 +33,15 @@ const agentDb = {
 const worker = () => runUntilIdle({ db: agentDb, composer: templateComposer, worker: 'accuracy-worker', log: () => {} })
 
 let n = 0
-async function submit(r, { lat, locality }) {
+async function submit(r, { lat, lon = 75, locality }) {
   const owner = await t.createUser({ displayName: `Reporter ${n}` })
   const gps = r.gps !== false
+  // acc: the phone's GPS accuracy in metres; only a device fix carries one.
+  const device = gps && r.acc !== undefined ? { source: 'device', accuracyM: r.acc } : {}
   const { data, error } = await t.rpc(owner, 'ops_submit_report', { p_idempotency_key: `accuracy-${String(++n).padStart(6, '0')}`, p_simulation_run_id: null, p_report: {
     reportType: 'incident', category: r.c ?? 'flooding', urgency: r.u ?? 'high', assistanceNeeds: r.n ?? ['rescue'],
     summary: r.s, details: r.d, reportedImpacts: r.t === undefined ? undefined : { peopleTrapped: r.t },
-    location: { label: locality, locality, taluk: 'Udupi', district: 'Udupi', latitude: gps ? lat : null, longitude: gps ? 75 : null },
+    location: { label: r.label ?? locality, locality, taluk: 'Udupi', district: 'Udupi', latitude: gps ? lat : null, longitude: gps ? lon : null, ...device },
     reporter: { name: 'Reporter', phone: '+919800000079', contactPreference: 'phone' } } })
   assert.equal(error, null, error?.message)
   await worker()
@@ -65,11 +67,15 @@ const VERDICT = {
 test('NIRIKSHA accuracy on labelled report pairs', async () => {
   const rows = []
   for (const [i, p] of PAIRS.entries()) {
-    const lat = 11 + i * 0.25 // pairs are about 28 km apart: they never match each other
+    // Pairs are about 28 km apart on a grid at longitude 75, so they never match each other.
+    // A pair with geo uses real Udupi coordinates (OpenStreetMap rivers and places apply there).
+    const lat = 11 + i * 0.25
     const place = p.aloc ?? `Grama ${i + 1}`
-    const a = await submit({ c: 'flooding', ...p.a }, { lat, locality: place })
+    const [aLat, aLon] = p.geo?.a ?? [lat, 75]
+    const [bLat, bLon] = p.geo?.b ?? [aLat + (p.km ?? 0) / KM_PER_DEGREE, aLon]
+    const a = await submit({ c: 'flooding', ...p.a }, { lat: aLat, lon: aLon, locality: place })
     if (p.h) await t.query(`update public.sanket_reports set created_at = now() - make_interval(hours => $2) where id = $1`, [a, p.h])
-    const b = await submit({ c: 'flooding', ...p.b }, { lat: lat + (p.km ?? 0) / KM_PER_DEGREE, locality: p.b.loc ?? place })
+    const b = await submit({ c: 'flooding', ...p.b }, { lat: bLat, lon: bLon, locality: p.b.loc ?? place })
     const { result, reasons } = await outcome(a, b)
     rows.push({ pair: i + 1, truth: p.k, note: p.note, result, verdict: VERDICT[p.k][result],
       contradictionShown: reasons.some((r) => String(r).startsWith('conflicting details')) })

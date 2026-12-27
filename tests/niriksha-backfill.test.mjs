@@ -31,7 +31,8 @@ async function snapshot(t) {
     const rows = await t.query(
       // Columns added by later migrations (empty on existing rows) are not part of the comparison.
       `select (to_jsonb(x) - 'incident_id' - 'source_event_id' - 'logical_key'
-                 - 'cancelled_at' - 'cancelled_by' - 'cancelled_by_label' - 'cancellation_reason')::text as row
+                 - 'cancelled_at' - 'cancelled_by' - 'cancelled_by_label' - 'cancellation_reason'
+                 - 'location_accuracy_m')::text as row
        from public.${table} x order by ${key}`)
     out[table] = rows.map((r) => r.row)
   }
@@ -83,6 +84,9 @@ test('the backfill consolidates existing data without changing it', async () => 
   const [{ n: eventsBefore }] = await t.query('select coalesce(max(id), 0)::int as n from public.agent_events')
   await t.applyRemaining()
   assert.deepEqual(await snapshot(t), before, 'no existing row changed')
+  // The one new column on an existing table is left out above; on existing rows it must stay empty.
+  assert.equal((await t.query('select count(*)::int as n from public.sanket_reports where location_accuracy_m is not null'))[0].n, 0,
+    'location accuracy is unknown (null) on every existing report')
   assert.equal((await t.query('select coalesce(max(id), 0)::int as n from public.agent_events'))[0].n, eventsBefore, 'no events emitted')
 
   // One incident per citizen report, each its own primary, in creation order.

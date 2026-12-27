@@ -21,7 +21,7 @@ export interface ReportDraft {
   reportType: 'sos' | 'incident' | 'assistance'
   category: Category
   urgency: Urgency
-  location: { label: string; locality: string; taluk: string; district: string; latitude?: number; longitude?: number; source: 'manual' | 'device' }
+  location: { label: string; locality: string; taluk: string; district: string; latitude?: number; longitude?: number; source: 'manual' | 'device'; accuracyM?: number }
   assistanceNeeds: Need[]
   summary: string
   details: string
