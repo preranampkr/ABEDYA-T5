@@ -103,6 +103,27 @@ test('a change undone within the same transaction emits nothing', async () => {
   assert.deepEqual(await state(s.incident), before)
 })
 
+test('overrides made in one transaction count in the order they were made, even when the clock ties', async () => {
+  // PGlite's clock moves per millisecond, so these inserts share clock values. Before the
+  // strict-order trigger the random uuid broke the tie and this failed about half the time.
+  const s = await incident({ dispatchAt: 'high' })
+  const before = await state(s.incident)
+  const other = before.snapshot === 'critical' ? 'low' : 'critical'
+  for (let round = 0; round < 10; round += 1) {
+    await tx(async (q) => {
+      for (let i = 0; i < 5; i += 1) await reportOverride(q, s.report, i % 2 ? before.snapshot : other)
+      await reportOverride(q, s.report, before.snapshot)
+    })
+  }
+  assert.deepEqual(await state(s.incident), before, 'the last override in each transaction is the one that counts')
+  const rows = await t.query(
+    `select override_priority from public.medha_priority_overrides where report_id = $1 order by created_at desc, id desc limit 1`, [s.report])
+  assert.equal(rows[0].override_priority, before.snapshot)
+  const [counts] = await t.query(
+    'select count(*)::int as n, count(distinct created_at)::int as d from public.medha_priority_overrides where report_id = $1', [s.report])
+  assert.deepEqual(counts, { n: 60, d: 60 }, 'no two overrides on one report share a time')
+})
+
 test('inputs on two incidents in one transaction: at most one event each', async () => {
   const run = await n.run()
   const a = await incident({ dispatchAt: 'high', run })
