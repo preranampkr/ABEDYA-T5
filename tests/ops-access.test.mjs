@@ -131,6 +131,8 @@ test('every RPC the workspace calls refuses citizens', async () => {
     ops_refresh_incident_picture: { p_incident: 'INC-0001' },
     niriksha_candidate_comparison: { p_candidate_id: 1 },
     niriksha_candidate_clarifications: { p_candidate_id: 1 },
+    niriksha_calibration_report: {},
+    niriksha_threshold_proposal: {},
     niriksha_quiet_area_checkins: { p_area_id: 1 },
     niriksha_close_quiet_area: { p_area_id: 1, p_reason: 'citizen trying to close' },
     set_quiet_area_wait: { p_minutes: 5, p_reason: 'citizen trying to change' },

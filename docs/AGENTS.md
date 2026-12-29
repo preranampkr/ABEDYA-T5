@@ -70,6 +70,14 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   with no bridge nearby, a fix worse than 500 m, or a named place far from the report's own GPS turns a
   would-be link into a review; different villages named without GPS are shown as possibly related.
   No live lookups, and no new links.
+- **Learning from officers** (`niriksha_decision_labels`, Phase 3): every confirm, reject and unlink
+  by a person is kept, append-only, as a labelled pair with what NIRIKSHA saw then. Reviews the
+  system closed and automatic links nobody undid are not labels. `niriksha_calibration_report` shows
+  how officers decided by band and dimension pattern (a rate only with 20+ decisions; live, test and
+  simulated kept apart). `niriksha_threshold_proposal` replays one-threshold changes against live
+  labels and proposes one only with 50+ live decisions and no new wrong join; it never applies it.
+  An administrator applies it with `niriksha_set_threshold` (reason, audited, refused if the labels
+  do not support it).
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.

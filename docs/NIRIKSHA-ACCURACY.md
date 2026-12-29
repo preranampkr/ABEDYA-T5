@@ -44,6 +44,23 @@ Two duplicates now go to a person instead of joining on their own, on purpose: o
 1.5 km GPS fix (66), and in the other the phones were in Udupi while the message was about Manipal
 (67). A bus reported from both ends of the Varahi bridge still joins (63).
 
+## Phase 3: learning from officer decisions (supabase/migrations/20270114000100_niriksha_decision_labels.sql)
+
+The 68 pairs above are fixed. Officers' decisions are a second, growing set: each confirm (same),
+reject (different) and unlink (different; a wrong join if NIRIKSHA linked it) is stored with the
+scores and dimensions at that moment. Before an administrator applies a proposed threshold, measure
+it on the 68 pairs too:
+
+```
+ABHEDYA_ACCURACY_THRESHOLDS='{"link_max_km":1.5}' node --test tests/niriksha-accuracy.test.mjs
+```
+
+Both rules are still asserted. Example, measured 29 December 2026: with `link_max_km` 1.5 the 68
+pairs still had no wrong join.
+
+On staging (29 December 2026) there were 21 decided reviews and 5 undone links, made by the team while testing:
+far below the 50 live decisions a proposal needs. Nothing has been proposed or changed.
+
 ## Phase 1: situation fingerprint (supabase/migrations/20270110000100_niriksha_fingerprint.sql)
 
 Each report now gets a fingerprint read from its text: people (head count, alone, family or house names,
