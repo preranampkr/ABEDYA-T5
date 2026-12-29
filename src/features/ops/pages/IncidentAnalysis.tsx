@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleHelp, Clock3, GitCompare, ShieldAlert } from 'lucide-react'
 import { useOps } from '../OpsContext'
 import { ops } from '../data'
-import { buildTimeline, mergeTimeline, workflowStages, type CandidateClarification, type IncidentHistory, type IncidentPicture, type IncidentView, type ReportComparison, type TimelineKind } from '../model'
+import { buildTimeline, mergeTimeline, workflowStages, type CandidateClarification, type IncidentHistory, type IncidentPicture, type IncidentView, type DimensionName, type DimensionVerdict, type ReportComparison, type TimelineKind, type Verdict } from '../model'
 import { Age, Empty, Panel, SimTag } from '../ui'
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
@@ -181,6 +181,7 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
         </ul>
       )}
       {c.agreements.length > 0 && <p className="ops-muted">Agree: {c.agreements.join(' · ')}</p>}
+      {c.dimensions?.items && c.dimensions.items.length > 0 && <DimensionStrip items={c.dimensions.items} algorithm={c.dimensions.algorithm} />}
       {answers && answers.length > 0 && (
         <div>
           <p className="ops-muted"><strong>NIRIKSHA asked the reporters:</strong> “{answers[0].question}” Their answers are information for you only; nothing changes until you decide.</p>
@@ -194,6 +195,32 @@ export function CandidateComparison({ candidateId }: { candidateId: number }) {
 }
 
 const ANSWER_WORD = { yes: 'Yes, still trapped', no: 'No, nobody trapped', unsure: 'Not sure' } as const
+
+const DIMENSION_WORD: Record<DimensionName, string> = { place: 'Place', time: 'Time', people: 'People', stage: 'Situation', needs: 'Needs', text: 'Details' }
+const VERDICT_WORD: Record<Verdict, string> = { agrees: 'Agrees', compatible: 'Compatible', conflicts: 'Conflicts', unknown: 'Unknown' }
+const VERDICT_TAG: Record<Verdict, string> = { agrees: 'ops-tag-ok', compatible: '', conflicts: 'ops-tag-bad', unknown: 'ops-tag-muted' }
+
+/** How the two reports compare on each dimension, with NIRIKSHA's reason. Unknown is never agreement. */
+export function DimensionStrip({ items, algorithm }: { items: DimensionVerdict[]; algorithm: string }) {
+  return (
+    <div className="ops-dimensions">
+      <table className="ops-table ops-table-compact">
+        <caption className="ops-muted">How the two reports compare <span className="ops-sr">(scorer {algorithm})</span></caption>
+        <thead><tr><th scope="col">Dimension</th><th scope="col">Verdict</th><th scope="col">Why</th></tr></thead>
+        <tbody>
+          {items.map((d) => (
+            <tr key={d.dimension}>
+              <th scope="row">{DIMENSION_WORD[d.dimension] ?? d.dimension}</th>
+              <td><span className={`ops-tag ${VERDICT_TAG[d.verdict] ?? ''}`}>{VERDICT_WORD[d.verdict] ?? d.verdict}</span></td>
+              <td>{d.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="ops-muted ops-small">Recomputed now from the two reports by {algorithm}. Information for you: nothing changes until you decide.</p>
+    </div>
+  )
+}
 
 const STAGE_ICON = { done: CheckCircle2, waiting: Clock3, attention: AlertTriangle, not_yet: CircleDashed } as const
 const STAGE_WORD = { done: 'Done', waiting: 'Waiting for a person', attention: 'Needs attention', not_yet: 'Not yet' } as const
