@@ -15,15 +15,15 @@ function Groups({ data, kind }: { data: CalibrationDataset; kind: 'band' | 'patt
   const rows = data.groups.filter((g) => g.kind === kind)
   if (rows.length === 0) return null
   return (
-    <table className="ops-table ops-table-compact">
+    <table className="ops-table ops-table-compact ops-table-stack">
       <caption className="ops-small">{kind === 'band' ? 'By what NIRIKSHA said' : 'By what NIRIKSHA saw (place, people, details)'}</caption>
       <thead><tr><th scope="col">{kind === 'band' ? 'NIRIKSHA said' : 'Pattern'}</th><th scope="col">Decisions</th><th scope="col">Officers said same</th></tr></thead>
       <tbody>
         {rows.map((g) => (
           <tr key={g.group}>
-            <td>{kind === 'band' ? BAND_WORD[g.group] ?? g.group : g.group}</td>
-            <td>{g.decisions}</td>
-            <td>{g.rate !== null ? `${g.confirmedSame} (${Math.round(g.rate * 100)}%)` : <span className="ops-muted">{g.confirmedSame} · {g.note}</span>}</td>
+            <th scope="row">{kind === 'band' ? BAND_WORD[g.group] ?? g.group : g.group}</th>
+            <td data-label="Decisions">{g.decisions}</td>
+            <td data-label="Officers said same">{g.rate !== null ? `${g.confirmedSame} (${Math.round(g.rate * 100)}%)` : <span className="ops-muted">{g.confirmedSame} · {g.note}</span>}</td>
           </tr>
         ))}
       </tbody>
