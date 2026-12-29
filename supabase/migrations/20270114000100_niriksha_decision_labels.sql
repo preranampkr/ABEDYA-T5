@@ -23,14 +23,17 @@ begin;
 -- ---------------------------------------------------------------------------
 create table public.niriksha_decision_labels (
   id bigint generated always as identity primary key,
-  report_id text not null references public.sanket_reports(id) on delete restrict,
-  other_report_id text not null references public.sanket_reports(id) on delete restrict,
-  incident_id text not null references public.niriksha_incidents(id),
+  -- No foreign keys to the decision tables, on purpose: a foreign key takes a lock on the row it
+  -- points to, and recording a label must not lock rows the officer's decision is also locking (an
+  -- unlink racing a primary replacement deadlocked). Labels are a record, like audit_records.
+  report_id text not null,
+  other_report_id text not null,
+  incident_id text not null,
   label text not null check (label in ('same', 'different')),
   source text not null check (source in ('match_confirmed', 'match_rejected', 'unlinked')),
   was_auto_link boolean not null default false,       -- an unlink of a link NIRIKSHA made itself
-  candidate_id bigint references public.niriksha_match_candidates(id),
-  membership_id bigint references public.niriksha_incident_reports(id),
+  candidate_id bigint,
+  membership_id bigint,
   decided_by uuid,
   decided_by_label text,
   note text,
