@@ -1282,3 +1282,48 @@ export function workflowStages(incident: IncidentView, history: IncidentHistory 
     { key: 'resolved', agent: null, label: 'Resolved', state: resolved ? 'done' : 'not_yet', detail: incident.status.replace(/_/g, ' ') },
   ]
 }
+
+/** NIRIKSHA Phase 3: how officers decided pairs, by dataset (niriksha_calibration_report). */
+export interface CalibrationGroup {
+  kind: 'band' | 'pattern'
+  group: string
+  decisions: number
+  confirmedSame: number
+  /** Null until the group has the minimum number of decisions. */
+  rate: number | null
+  note: string | null
+}
+export interface WrongAutoJoin {
+  reportId: string
+  incidentId: string
+  otherReportId: string
+  decidedAt: string
+  by: string | null
+  score: number | null
+  distanceKm: number | null
+  snapshot: 'at_decision' | 'backfill_recomputed'
+}
+export interface CalibrationDataset {
+  decisions: number
+  same: number
+  different: number
+  minimumForRate: number
+  groups: CalibrationGroup[]
+  wrongAutoJoins: WrongAutoJoin[]
+}
+export interface CalibrationReport {
+  live: CalibrationDataset
+  test_fixture: CalibrationDataset
+  simulation: CalibrationDataset
+  thresholds: Record<string, number>
+  note: string
+}
+export interface ThresholdEvaluation { decisions: number; sameJoined: number; sameNotJoined: number; wrongJoins: number }
+export interface ThresholdProposal {
+  status: 'not_enough_decisions' | 'no_better_option' | 'proposal'
+  liveDecisions: number
+  needed?: number
+  message: string
+  now?: ThresholdEvaluation
+  proposal?: (ThresholdEvaluation & { guard: string; from: number; to: number }) | null
+}

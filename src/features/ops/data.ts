@@ -6,7 +6,7 @@
 // Nothing here writes a table directly.
 import { apiRequest } from '../../lib/apiClient'
 import { supabase } from '../../lib/supabase'
-import { latestAssessments, type AssessedEvent, type CandidateClarification, type CheckinAnswer, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot } from './model'
+import { latestAssessments, type AssessedEvent, type CalibrationReport, type CandidateClarification, type CheckinAnswer, type DatasetMode, type DecidedAction, type DismissalCategory, type IncidentHistory, type Priority, type ReportComparison, type Snapshot, type ThresholdProposal } from './model'
 
 export class OpsError extends Error {
   code: string | undefined
@@ -181,6 +181,10 @@ export const ops = {
   /** What the reporters answered when NIRIKSHA asked them about a contradiction. Information only. */
   candidateClarifications: (candidateId: number) => callRpc('niriksha_candidate_clarifications', { p_candidate_id: candidateId }) as Promise<CandidateClarification[] | null>,
   candidateComparison: (candidateId: number) => callRpc('niriksha_candidate_comparison', { p_candidate_id: candidateId }) as Promise<ReportComparison | null>,
+  /** How officers decided pairs (staff). Information only. */
+  calibrationReport: () => callRpc('niriksha_calibration_report', {}) as Promise<CalibrationReport | null>,
+  /** A threshold change the officer labels support, if any (admins). Never applies anything. */
+  thresholdProposal: () => callRpc('niriksha_threshold_proposal', {}) as Promise<ThresholdProposal | null>,
 
   // Administrators: close a report that needs no response (no assignment or rescue is recorded).
   dismissReport: (reportId: string, category: DismissalCategory, reason: string, guard: MutationGuard) =>

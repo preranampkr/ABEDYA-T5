@@ -6,6 +6,8 @@
 //   2. Every contradiction reaches a person.
 // Everything else (how many duplicates join on their own, how many go to a person) is measured and
 // printed. Set ABHEDYA_ACCURACY_OUT=<file> to also write the results as JSON.
+// Set ABHEDYA_ACCURACY_THRESHOLDS='{"link_max_km":1.5}' to measure a proposed threshold change
+// (niriksha_threshold_proposal) before an administrator applies it: the two rules still hold.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
@@ -19,6 +21,11 @@ let t
 before(async () => {
   t = await createTestDb()
   await t.query(`update public.autonomy_controls set global_mode_cap = 'automatic'`)
+  if (process.env.ABHEDYA_ACCURACY_THRESHOLDS) {
+    const change = JSON.parse(process.env.ABHEDYA_ACCURACY_THRESHOLDS)
+    await t.query(`update public.execution_policies set guards = coalesce(guards, '{}'::jsonb) || $1::jsonb where action_type = 'niriksha.consolidate_report'`, [JSON.stringify(change)])
+    console.log('Thresholds for this run:', JSON.stringify((await t.query('select public.niriksha_thresholds() as th'))[0].th))
+  }
 })
 after(async () => t?.db.close())
 
