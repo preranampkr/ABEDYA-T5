@@ -622,7 +622,17 @@ export interface ReportComparison {
   incidentConflicts: PictureConflict[]
   /** NIRIKSHA's reading of the pair: corroborating, contradicting, unrelated or insufficient_evidence. */
   relationship?: { relationship: 'corroborating' | 'contradicting' | 'unrelated' | 'insufficient_evidence'; why: string; sharedTerms: number | null }
+  /** NIRIKSHA's per-dimension verdicts, recomputed when the comparison is opened; null when unavailable. */
+  dimensions?: {
+    algorithm: string
+    band: string
+    items: DimensionVerdict[] | null
+  } | null
 }
+
+export type DimensionName = 'place' | 'time' | 'people' | 'stage' | 'needs' | 'text'
+export type Verdict = 'agrees' | 'compatible' | 'conflicts' | 'unknown'
+export interface DimensionVerdict { dimension: DimensionName; verdict: Verdict; reason: string }
 
 const HISTORY_TONE = (item: HistoryItem): TimelineEntry['tone'] => {
   if (item.failure || item.outcome === 'failed') return 'bad'

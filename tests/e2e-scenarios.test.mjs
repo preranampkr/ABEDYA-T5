@@ -225,6 +225,15 @@ test('4. contradictory reports: held for review, shown to staff and to the assig
   const cmp = await ok(admin, 'niriksha_candidate_comparison', { p_candidate_id: cand.id })
   assert.equal(cmp.relationship.relationship, 'contradicting')
   assert.ok(cmp.hard >= 1)
+  // The officer sees NIRIKSHA's verdict for each dimension, in a fixed order, with a reason and its version.
+  assert.match(cmp.dimensions.algorithm, /^niriksha-/)
+  assert.deepEqual(cmp.dimensions.items.map((d) => d.dimension), ['place', 'time', 'people', 'stage', 'needs', 'text'])
+  assert.ok(cmp.dimensions.items.every((d) => ['agrees', 'compatible', 'conflicts', 'unknown'].includes(d.verdict) && d.reason))
+  assert.equal(cmp.dimensions.items.find((d) => d.dimension === 'place').verdict, 'agrees', '50 m apart, same bank')
+  // Opening the comparison changes nothing.
+  assert.equal((await t.query('select decision from public.niriksha_match_candidates where id = $1', [cand.id]))[0].decision, 'pending')
+  const { error: citizenError } = await t.rpc(c1, 'niriksha_candidate_comparison', { p_candidate_id: cand.id })
+  assert.match(citizenError?.message ?? '', /helper access is required/, 'a citizen cannot read the comparison')
   // The responder assigned to A sees the open contradiction before acting.
   await t.moveReportToReview(admin, a)
   await ok(admin, 'assign_sanket_report', { p_report_id: a, p_helper_id: helper, p_note: 'Taking this one' })
