@@ -3,9 +3,10 @@
 सेतु, "bridge". ABHEDYA's outbox lets one phone wait for the server. SETU lets phones coordinate with
 each other when there is no server, then passes what they recorded to ABHEDYA when any of them finds signal.
 
-**Status:** the engine (`packages/setu`) is working and tested. The screen
-(`/companion/practice/offline`) runs four phones inside one browser. There is **no radio link between
-real phones yet**, and the upload to ABHEDYA is tested but not connected to the live app.
+**Status:** the engine and the link layer (`packages/setu`) are working and tested. `/companion/practice/offline` runs
+four phones inside one browser. The Android app ([`android`](../android), screens in [`mobile`](../mobile)) connects
+real phones over Bluetooth and Wi-Fi; **it has not been tested on real phones yet**. The upload to ABHEDYA is tested
+but not connected to the live app.
 
 ## How each requirement is met
 
@@ -15,12 +16,12 @@ real phones yet**, and the upload to ABHEDYA is tested but not connected to the 
 | No lost updates | An edit names the values it replaces. Edits that had not seen each other are both kept and shown to a person. Clocks never decide. |
 | No double allocation | Every unit has one holder. Only the holder can send it or hand it over, and it gives it up the moment it does. No agreement with other phones is needed. |
 | Weak, short links | Phones compare how far their logs go and send only what is missing, oldest first. A cut meeting keeps what arrived. |
-| Lost or seized phone | Storage is encrypted with a passphrase (PBKDF2, AES-GCM). Contact and medical details are encrypted to coordinators, so other phones carry but cannot read them. Links are encrypted; strangers and phones reported lost are refused. |
+| Lost or seized phone | Storage is encrypted: with a Keystore key in the Android app, or a passphrase (PBKDF2, AES-GCM). Contact and medical details are encrypted to coordinators, so other phones carry but cannot read them. Links are encrypted; strangers and phones reported lost are refused. |
 | Back to ABHEDYA | Key and content come from the signed entry, so two phones uploading the same need create one report. A changed story becomes a second report, which NIRIKSHA handles as usual. |
 
 ## Tested
 
-`node --test tests/setu.test.mjs` runs 11 tests. The split-and-merge test plays 12 random stories (3 to 6 phones,
+`node --test tests/setu.test.mjs tests/setu-link.test.mjs` runs 17 tests. The link tests drop the connection at different points, restart a phone and turn strangers away. The split-and-merge test plays 12 random stories (3 to 6 phones,
 clocks up to an hour wrong, changing groups, links cut mid-message) and audits every phone. The same stories
 run through a last-write-wins app as a control, which does lose updates and promise boats twice.
 

@@ -1,0 +1,6 @@
+body { margin: 0; background: #0a0f0d; color-scheme: dark; }
+.setu-title { font-size: 1.7rem; line-height: 1.15; margin: 0; }
+.cmp-app .setu-form { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--c-line); }
+.setu-code-big { font-size: 1.5rem; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.setu-status p { margin: 0; }
+section.setu-row { background: var(--c-card); }

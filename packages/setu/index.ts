@@ -68,12 +68,12 @@ type Key = Awaited<ReturnType<typeof crypto.subtle.importKey>>
 interface KeyPair { publicKey: Key; privateKey: Key }
 type Jwk = Record<string, unknown>
 
-function b64(bytes: Uint8Array): string {
+export function b64(bytes: Uint8Array): string {
   let s = ''
   for (const x of bytes) s += String.fromCharCode(x)
   return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
 }
-function unb64(text: string): Bytes {
+export function unb64(text: string): Bytes {
   const s = atob(text.replaceAll('-', '+').replaceAll('_', '/'))
   const out = new Uint8Array(s.length)
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
@@ -455,31 +455,38 @@ export class SetuNode {
 
   // ---- On the phone's storage ----
 
-  /** Everything on this phone, encrypted with a passphrase. This is the only form written to storage. */
-  async lock(passphrase: string): Promise<Vault> {
-    const salt = crypto.getRandomValues(new Uint8Array(16))
+  /** Everything on this phone, private keys included, in plain text. Only for storage that encrypts it. */
+  async snapshot(): Promise<string> {
     const jwk = (k: Key) => crypto.subtle.exportKey('jwk', k)
-    const plain = JSON.stringify({
+    return JSON.stringify({
       me: this.me, root: this.root, clock: this.#clock, ops: this.ops.sort(compare),
       keys: [await jwk(this.#keys.sign.publicKey), await jwk(this.#keys.sign.privateKey), await jwk(this.#keys.box.publicKey), await jwk(this.#keys.box.privateKey)],
     })
-    return { v: 1, salt: b64(salt), rounds: VAULT_ROUNDS, data: b64(await aesSeal(await vaultKey(passphrase, salt, VAULT_ROUNDS), enc.encode(plain))) }
   }
-  static async unlock(vault: Vault, passphrase: string, now: () => number = Date.now): Promise<SetuNode> {
-    let text: string
-    try {
-      text = dec.decode(await aesOpen(await vaultKey(passphrase, unb64(vault.salt), vault.rounds), unb64(vault.data)))
-    } catch { throw new SetuError('wrong_passphrase', 'Wrong passphrase.') }
-    const p = JSON.parse(text) as { me: Identity; root: string; clock: [number, number]; ops: Op[]; keys: [Jwk, Jwk, Jwk, Jwk] }
+  static async restore(snapshot: string, now: () => number = Date.now): Promise<SetuNode> {
+    const p = JSON.parse(snapshot) as { me: Identity; root: string; clock: [number, number]; ops: Op[]; keys: [Jwk, Jwk, Jwk, Jwk] }
     const load = (k: Jwk, name: string, use: Array<'sign' | 'verify' | 'deriveBits'>) => crypto.subtle.importKey('jwk', k, { name, namedCurve: EC }, true, use)
     const node = new SetuNode(p.me, {
       sign: { publicKey: await load(p.keys[0], 'ECDSA', ['verify']), privateKey: await load(p.keys[1], 'ECDSA', ['sign']) },
       box: { publicKey: await load(p.keys[2], 'ECDH', []), privateKey: await load(p.keys[3], 'ECDH', ['deriveBits']) },
     }, now)
     node.root = p.root
-    await node.receive(p.ops)
+    const { refused } = await node.receive(p.ops)
+    if (refused) throw new SetuError('damaged', 'The saved data on this phone is damaged.')
     node.#clock = p.clock
     return node
+  }
+  /** The snapshot, encrypted with a passphrase. */
+  async lock(passphrase: string): Promise<Vault> {
+    const salt = crypto.getRandomValues(new Uint8Array(16))
+    return { v: 1, salt: b64(salt), rounds: VAULT_ROUNDS, data: b64(await aesSeal(await vaultKey(passphrase, salt, VAULT_ROUNDS), enc.encode(await this.snapshot()))) }
+  }
+  static async unlock(vault: Vault, passphrase: string, now: () => number = Date.now): Promise<SetuNode> {
+    let text: string
+    try {
+      text = dec.decode(await aesOpen(await vaultKey(passphrase, unb64(vault.salt), vault.rounds), unb64(vault.data)))
+    } catch { throw new SetuError('wrong_passphrase', 'Wrong passphrase.') }
+    return SetuNode.restore(text, now)
   }
 }
 

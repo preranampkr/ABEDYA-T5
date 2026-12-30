@@ -28,3 +28,9 @@ supabase/.branches/
 *.sln
 *.sw?
 .vercel
+
+# SETU Android app: built screens and Gradle output
+android/app/src/main/assets/www/
+android/**/build/
+android/.gradle/
+android/local.properties
