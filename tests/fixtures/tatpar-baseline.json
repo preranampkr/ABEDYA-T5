@@ -1,21 +1,5 @@
 {
   "note": "Cases TATPAR under-triages today (below their floor). The accuracy test fails if any other case does. Remove ids as rules improve; never add one.",
-  "algorithm": "medha-rules-v4",
-  "underTriage": [
-    14,
-    15,
-    17,
-    20,
-    22,
-    30,
-    31,
-    32,
-    34,
-    36,
-    37,
-    38,
-    39,
-    41,
-    49
-  ]
+  "algorithm": "medha-rules-v5",
+  "underTriage": []
 }

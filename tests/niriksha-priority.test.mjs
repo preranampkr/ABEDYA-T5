@@ -39,9 +39,9 @@ async function state(incident) {
 }
 
 /** An assessed, verified report in its own incident, optionally dispatched at a given priority. */
-async function incident({ dispatchAt = null, urgency = 'high', run = null, kmNorth = 0 } = {}) {
+async function incident({ dispatchAt = null, urgency = 'high', run = null, kmNorth = 0, assistanceNeeds = undefined } = {}) {
   const runId = run ?? await n.run()
-  const report = await n.report(runId, citizen, { urgency, kmNorth, summary: `Unique words ${Math.random().toString(36).slice(2)}` })
+  const report = await n.report(runId, citizen, { urgency, kmNorth, assistanceNeeds, summary: `Unique words ${Math.random().toString(36).slice(2)}` })
   assert.equal((await n.consolidate(report)).ok, true)
   await t.query('select public.medha_assess_core($1)', [report])
   await t.query(`update public.sanket_reports set verification_status = 'verified', verified_at = now(), verified_by_agent = 'TATPAR agent' where id = $1`, [report])
@@ -75,7 +75,8 @@ const dirtyHere = async (q) => (await q.query(
   `select incident_id from public.niriksha_priority_dirty where txid = pg_current_xact_id() order by incident_id`)).rows.map((r) => r.incident_id)
 
 test('several inputs in one transaction give exactly one comparison and one event', async () => {
-  const s = await incident({ dispatchAt: 'high', urgency: 'critical' })
+  // Assessed high under medha-rules-v5 (score 11: urgency 4, SOS 2, rescue and medical 4, 2 affected 1), so not medium.
+  const s = await incident({ dispatchAt: 'high', urgency: 'critical', assistanceNeeds: ['rescue', 'medical'] })
   const before = await state(s.incident)
   assert.notEqual(before.snapshot, 'medium')
   await tx(async (q) => {
@@ -242,7 +243,8 @@ test('every input path queues exactly one comparison for each incident it touche
 })
 
 test('RAKSHA turns a rise above the active order into a human review and never changes the order', async () => {
-  const s = await incident({ dispatchAt: 'medium' })
+  // Assessed high under medha-rules-v5 (score 10: urgency 3, SOS 2, rescue and medical 4, 2 affected 1), above the medium order.
+  const s = await incident({ dispatchAt: 'medium', assistanceNeeds: ['rescue', 'medical'] })
   await reportOverride(t, s.report, 'critical')
   const db = { rpc: async (name, args) => {
     const converted = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, Array.isArray(v) ? `{${v.join(',')}}` : v]))

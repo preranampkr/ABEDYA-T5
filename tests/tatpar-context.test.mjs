@@ -52,7 +52,7 @@ test('hazards stated in the report text become quoted, explained factors', async
   const hazards = await report(citizen, spot(), { details: 'The bridge has collapsed, the water is chest-deep and there are live wires in the water. A wall collapsed next door.' })
   const a = await calc(plain)
   const b = await calc(hazards)
-  assert.equal(a.algorithmVersion, 'medha-rules-v4')
+  assert.equal(a.algorithmVersion, 'medha-rules-v5')
   for (const key of ['access-cut-off', 'structural-damage', 'electrical-hazard', 'dangerous-water']) assert.ok(factor(b, key), key)
   assert.match(factor(b, 'access-cut-off').explanation, /"bridge has collapsed"/)
   assert.match(factor(b, 'dangerous-water').explanation, /"chest-deep"/)
@@ -107,7 +107,7 @@ test('NIRIKSHA conflicts lower confidence and require review; the reported risk 
 
   await t.query(`select public.medha_assess_core($1)`, [a])
   const [stored] = await t.query(`select algorithm_version, factors from public.medha_incident_analysis where report_id = $1`, [a])
-  assert.equal(stored.algorithm_version, 'medha-rules-v4')
+  assert.equal(stored.algorithm_version, 'medha-rules-v5')
   assert.equal(stored.factors.reviewRequired, true, 'the review requirement is stored with the assessment')
 })
 
@@ -118,7 +118,9 @@ test('staff compare the v2 and v3 rules on open reports; citizens cannot', async
   const row = data.find((r) => r.reportId === id)
   assert.ok(row)
   assert.equal(row.changed, true)
-  assert.equal(row.v3.score, row.v2.score + 2)
+  // "v3" is the current rules (medha-rules-v5): +2 for the access phrase, and -2 because high urgency
+  // gives 3 points instead of 5.
+  assert.equal(row.v3.score, row.v2.score + 2 - 2)
   assert.deepEqual(row.newFactors, ['Access reported cut off'])
   assert.ok((await t.rpc(citizen, 'ops_tatpar_rules_comparison', { p_dataset_mode: 'live_demo', p_limit: 10 })).error)
 })
