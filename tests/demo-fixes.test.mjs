@@ -163,8 +163,8 @@ test('the demo report is no longer low, the phrase is quoted, and an entered num
   const text = 'URGENT. Three people are stuck inside a house because of flooding. One is an elderly woman.'
   const calc = async (id) => (await t.query('select public.medha_calculate_priority($1) as a', [id]))[0].a
   const a = await calc(await submit(text, { locality: 'Eta 7', lat: 13.0, lng: 74.8 }))
-  assert.equal(a.algorithmVersion, 'medha-rules-v4')
-  assert.equal(a.score, 13)
+  assert.equal(a.algorithmVersion, 'medha-rules-v5')
+  assert.equal(a.score, 12, 'medha-rules-v5: one point less from reporter urgency than v4 (13)')
   assert.equal(a.priority, 'high')
   assert.match(a.factors.find((f) => f.key === 'trapped-text').explanation, /people are stuck.*No number was entered/)
   assert.ok(a.unknownFactors.includes('People trapped'), 'the count is still unknown')

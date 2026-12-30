@@ -78,6 +78,12 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   labels and proposes one only with 50+ live decisions and no new wrong join; it never applies it.
   An administrator applies it with `niriksha_set_threshold` (reason, audited, refused if the labels
   do not support it).
+- **TATPAR life-safety floors** (`medha_life_floor`, `medha-rules-v5`): facts that threaten life set a
+  minimum priority whatever the points (critical: trapped with rising water, in the water, buried,
+  not breathing, live wires with people; high: vulnerable people who need help, serious injury,
+  labour, dependence on dialysis, oxygen or insulin, access cut off). Quoted, in English and
+  Kannada; a floor from a linked report applies, naming it. A floor only raises; people can still
+  override. Measured on 60 labelled cases (`docs/TATPAR-ACCURACY.md`).
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.

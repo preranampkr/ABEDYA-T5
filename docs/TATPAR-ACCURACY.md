@@ -93,6 +93,63 @@ What the results show:
   saying "six trapped, water rising" stays medium (#49).
 - **Environmental risk changes nothing.** Severe river risk nearby, as designed today (#55, #56).
 
+## Results: medha-rules-v5 (life-safety floors), 30 December 2026
+
+`supabase/migrations/20270115000100_tatpar_life_safety_floors.sql` makes four changes:
+
+- **Floors.** Facts set a minimum level whatever the points, and every floor is quoted in a
+  "Life-safety floor" factor. A floor can only raise a level.
+  - **critical**: trapped with dangerous or rising water; someone in the water or swept away;
+    buried, or a collapse with people inside; unconscious, not breathing or bleeding heavily; live
+    wires in water with people present.
+  - **high**: trapped; vulnerable people who need help; a serious injury; labour; dependence on
+    dialysis, oxygen or insulin; access cut off with people who need help.
+- **Language.** English, transliterated Kannada and Kannada-script phrases.
+- **Linked reports.** A floor from a linked report in the same incident applies, naming that report.
+- **Points.** Reporter urgency weighs less (8/5/3/1 becomes 4/3/2/1), so medium now starts at 5
+  points instead of 6. Points for people trapped grow with the number (1: +5, 5: +7, 20 or more: +9).
+
+| 60 cases | v4 | v5 |
+|---|---|---|
+| Correct level | 21 | **50** |
+| Below expected but at or above the floor | 16 | 6 |
+| **Under-triage** | **15** (all life at risk) | **0** |
+| Over-triage | 8 | 4 |
+| Result equals the reporter's own urgency | 29 | 19 |
+
+Expected level (rows) against TATPAR v5's level (columns):
+
+| | low | medium | high | critical |
+|---|---|---|---|---|
+| **low** (8) | 7 | 1 | 0 | 0 |
+| **medium** (12) | 4 | 7 | 1 | 0 |
+| **high** (19) | 0 | 2 | 15 | 2 |
+| **critical** (21) | 0 | 0 | 0 | 21 |
+
+The cases v5 rates lower than v4 (#6, #43, #44, #45, #46, #48) were all over-triaged under v4, and
+each moved toward its expected level. No case got worse. The baseline file is now empty.
+
+Still not right:
+
+- **Over-triage (4).** "Water in my parking area" with critical urgency is medium (#43). A minor cut
+  with an injury number entered is high (#48). An elderly man with chest pain whose team is blocked
+  (#53), and a stranded family with a sick child (#59), are critical instead of high.
+- **Below expected (6).**
+  - 200 people needing shelter is medium (#27).
+  - Severe river risk does not count yet; that is Phase 3 (#55).
+  - Four medium cases score low: #9, #35, #40 and #57.
+
+**Overfitting.** These 60 cases were used to find the problems and to check the fixes. Two changes
+were made after seeing results:
+
+- the medium threshold, matched to the lower urgency weight;
+- two pattern bugs: "kochkondu", and "he" matching inside "the".
+
+So the v5 numbers are an optimistic estimate. A second set of cases, written without looking at
+the rules, would give a fairer one. Phrase look-alikes are tested separately in
+`tests/tatpar-floors.test.mjs`: "trapped in traffic", "oxygen cylinder delivered", "bridge washed
+away" with no person, and "we are all safe".
+
 ## Limits
 
 - 60 synthetic cases, labelled by the people building the system, under one rubric.
