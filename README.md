@@ -97,6 +97,7 @@ reliability, simulation).
 | `/companion/victim` | Citizen report form (no account needed, works offline) |
 | `/companion/live` | Signed-in citizen: reports, questions from NIRIKSHA (contradictions, "Are you safe?"), notifications |
 | `/companion/responder` | Responder view: assigned job, field updates (blocked, on scene) |
+| `/companion/practice/offline` | SETU: four simulated phones coordinating with no server ([docs/SETU.md](./docs/SETU.md)) |
 | `/ops` | Command Centre: incidents, decisions waiting, teams, map |
 | `/ops/niriksha` | Quiet areas, match reviews with the reporters' answers |
 | `/ops/incidents/<id>` | One incident: reports, conflicts, TATPAR score, decision trace, timeline |

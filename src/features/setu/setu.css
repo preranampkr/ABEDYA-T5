@@ -1,0 +1,24 @@
+/* SETU practice board. Uses the companion palette (companion.css). */
+.setu-intro h1 { font-size: 1.9rem; line-height: 1.1; margin: 0 0 6px; }
+.setu-phones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.setu-phone { display: grid; justify-items: start; gap: 4px; padding: 12px; min-height: 44px; font: inherit; text-align: left; color: var(--c-text); background: var(--c-card); border: 2px solid var(--c-line-2); border-radius: 12px; cursor: pointer; }
+.setu-phone[aria-pressed='true'] { border-color: var(--c-accent); background: var(--c-card-2); }
+.setu-view { font-size: .85rem; font-weight: 600; padding: 1px 8px; border-radius: 6px; color: #08120d; background: var(--c-accent); }
+.setu-view.is-B { background: var(--c-high); }
+.setu-view.is-C { background: var(--c-sim); }
+.setu-view.is-D { background: var(--c-medium); }
+.setu-message { margin: 0; font-size: 1.05rem; }
+.setu-story .cmp-btn { white-space: normal; text-align: left; }
+.setu-link { font: inherit; background: none; border: 0; color: var(--c-accent); cursor: pointer; padding: 10px 8px; text-decoration: underline; }
+.cmp-app .setu-screen h3 { margin: 12px 0 0; }
+.setu-row { display: grid; gap: 4px; padding: 12px; border-radius: 10px; background: var(--c-card-2); }
+.setu-row.is-clash { outline: 2px solid var(--c-warn); }
+.setu-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.setu-answer { justify-content: flex-start; text-align: left; white-space: normal; flex-wrap: wrap; }
+.setu-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; }
+.setu-add label { grid-column: 1 / -1; font-weight: 600; }
+.setu-code { overflow-wrap: anywhere; font-size: .85rem; color: var(--c-text-2); }
+.setu-table { width: 100%; border-collapse: collapse; }
+.setu-table th, .setu-table td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--c-line); font-weight: 400; }
+.setu-table td { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .setu-phones { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

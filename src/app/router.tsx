@@ -26,6 +26,7 @@ import {
   ModulePage,
   NotFoundPage,
   RoleSelectionPage,
+  SetuPage,
 } from './routePages'
 
 export const router = createBrowserRouter([
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
   { path: '/companion/live', element: <RequireRole role={['victim', 'helper', 'admin']}><CompanionApp /></RequireRole> },
   { path: '/companion/practice/victim', element: <CompanionDemo mode="victim" /> },
   { path: '/companion/practice/responder', element: <CompanionDemo mode="responder" /> },
+  { path: '/companion/practice/offline', element: <SetuPage /> },
   {
     // Integrated operations workspace. Helpers and administrators only; every page
     // reads through RLS and staff-only RPCs, and writes through authorised paths.

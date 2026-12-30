@@ -36,6 +36,7 @@ export default function CompanionSelect() {
           <p className="cmp-demo-note"><FlaskConical size={16} aria-hidden="true" /> Practice walkthrough: simulated data that stays in this browser and never reaches responders.</p>
           <Link to="/companion/practice/victim">Practice: victim <ArrowRight size={14} aria-hidden="true" /></Link>
           <Link to="/companion/practice/responder">Practice: responder <ArrowRight size={14} aria-hidden="true" /></Link>
+          <Link to="/companion/practice/offline">Practice: no network at all <ArrowRight size={14} aria-hidden="true" /></Link>
         </section>
       </main>
     </div>
