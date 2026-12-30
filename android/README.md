@@ -9,15 +9,19 @@ this folder adds the radio ([Nearby Connections](https://developers.google.com/n
 GitHub builds it on every push that touches it: **Actions → SETU Android → the latest run → setu-debug**.
 Or build it yourself: `npm ci && npx vite build -c mobile/vite.config.ts`, then open `android/` in Android Studio.
 Version 0.1 had a different test key, so uninstall it before installing a later one. That erases its data.
+Version 0.1 also never kept the radio on under Android 16; use 0.2 or later.
 
 ## Two-phone test
 
 1. Install on both phones. Turn on airplane mode, then turn Bluetooth and Wi-Fi back on.
 2. Phone 1: type a name, **Start a new team**. Phone 2: type a name, **Join a team**.
 3. Check that both show the same code. Phone 2: **Codes match, join**. Phone 1: **Codes match, add this phone**.
-4. Phone 1: add `Boat 1` and a need, then **Give to** phone 2. Phone 2 shows **Held by you**.
-5. Phone 2: **Cut this phone off**, then **Send Boat 1**. Phone 1: try to send it. It must be refused.
-6. Mark a missing person differently on each phone. Phone 2: **Reconnect**. Both must show **Two answers**.
+4. Phone 1: register `Boat 1` under **Boats and supplies** and add a need, then **Hand to** phone 2. Phone 2 shows
+   **With you: you can send it**.
+5. Phone 2: **Turn radio off (test)**, then on the need **Send Boat 1 to this need**. Phone 1 has no send button
+   for it and shows **Out on a job** once the phones meet again.
+6. Mark a missing person differently on each phone while phone 2's radio is off. Phone 2: **Turn radio on**. Both
+   must show **Two phones said different things while apart**.
 
 Write down the phone models, the distance and how long connecting took. Those are real results for the deck.
 

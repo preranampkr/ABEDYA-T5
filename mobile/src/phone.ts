@@ -6,6 +6,8 @@ import { bridge } from './bridge'
 class Phone {
   link: SetuLink | null = null
   radioOn = false
+  /** Whether the person wants the radio on. Off with this still true means it is starting or failed. */
+  radioWanted = false
   radioDetail = ''
   diagnosis = ''
   message = ''
@@ -46,7 +48,7 @@ class Phone {
     this.#open(node)
     this.refresh(found ? 'Network started. This is the control phone.' : '')
   }
-  setRadio(on: boolean) { bridge.radio(on, this.link?.node.me.name ?? 'SETU') }
+  setRadio(on: boolean) { this.radioWanted = on; bridge.radio(on, this.link?.node.me.name ?? 'SETU'); this.refresh() }
   /** Runs a change and shows what happened, including a refusal, in plain words. */
   async act(change: () => Promise<unknown>, done: string) {
     try { await this.link!.act(change); this.refresh(done) } catch (e) { this.refresh((e as Error).message) }

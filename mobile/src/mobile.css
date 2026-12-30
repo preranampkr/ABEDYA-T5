@@ -6,3 +6,29 @@ body { margin: 0; background: #0a0f0d; color-scheme: dark; }
 section.setu-row { background: var(--c-card); }
 .setu-diagnosis { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.5; margin: 8px 0 0; }
 .setu-status summary { padding: 10px 0; cursor: pointer; }
+
+/* Status: one colour per state, so it reads at a glance. */
+.setu-status { border-width: 2px; }
+.setu-status.is-on { border-color: var(--c-ok); }
+.setu-status.is-looking { border-color: var(--c-line-2); }
+.setu-status.is-problem { border-color: var(--c-warn); }
+.setu-status.is-off { border-color: var(--c-line); }
+.setu-status-line { display: flex; gap: 10px; align-items: flex-start; font-size: 1.05rem; font-weight: 600; }
+.setu-status.is-on .setu-status-line { color: var(--c-ok); }
+.setu-status.is-problem .setu-status-line { color: var(--c-warn); }
+
+/* Section shortcuts, kept in view while scrolling. */
+/* The app header is sticky too (about 44px tall), so the shortcuts sit just under it; a slight overlap hides under the header. */
+.setu-jump { position: sticky; top: 44px; z-index: 4; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 6px 0; background: var(--c-bg); }
+.setu-jump a { display: flex; justify-content: center; gap: 6px; align-items: center; min-height: 44px; border-radius: 10px; border: 1px solid var(--c-line-2); color: var(--c-text); text-decoration: none; font-weight: 600; font-size: .95rem; }
+.setu-jump b { font-variant-numeric: tabular-nums; color: var(--c-text-2); }
+.cmp-app section[id] { scroll-margin-top: 116px; }
+
+.setu-item-title { font-size: 1.1rem; }
+.setu-hint { font-size: .92rem; }
+.setu-sent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--c-ok); }
+.setu-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .88rem; font-weight: 700; border: 1px solid currentColor; }
+.setu-pill.is-good { color: var(--c-ok); }
+.setu-pill.is-bad { color: var(--c-warn); }
+.setu-pill.is-out { color: var(--c-high); }
+.setu-near { color: var(--c-ok); font-weight: 600; }
