@@ -9,6 +9,7 @@ reading that NIRIKSHA turns into a risk. The result is the stored assessment.
 ```
 node --test tests/tatpar-accuracy.test.mjs
 ABHEDYA_TATPAR_OUT=results.json node --test tests/tatpar-accuracy.test.mjs
+node --test tests/tatpar-holdout.test.mjs          # the held-out cases (see below)
 ```
 
 ## The rubric
@@ -149,6 +150,79 @@ So the v5 numbers are an optimistic estimate. A second set of cases, written wit
 the rules, would give a fairer one. Phrase look-alikes are tested separately in
 `tests/tatpar-floors.test.mjs`: "trapped in traffic", "oxygen cylinder delivered", "bridge washed
 away" with no person, and "we are all safe".
+
+## Held-out cases (30 December 2026)
+
+The 60 cases above were used to find and fix problems, so their results are optimistic.
+`tests/fixtures/tatpar-holdout.mjs` holds a second set of 31 cases:
+
+- Written with the same rubric before any rules were run on them. No label has been changed since.
+- Its own ratchet: `tests/fixtures/tatpar-holdout-baseline.json`.
+- It covers every group, plus 8 environment cases: risk near and far, old readings, model estimates,
+  a report without GPS, safe households and place-only reports.
+
+**medha-rules-v5 on the held-out cases** is the fair estimate of v5:
+
+| 31 held-out cases | v5 |
+|---|---|
+| Correct level | 22 |
+| Below expected but at or above the floor | 5 |
+| **Under-triage** | **4**, all with life at risk |
+| Over-triage | 0 |
+
+The four under-triaged cases:
+
+- **#113** "My father had a stroke last night", with the road to the hospital under water: low.
+  "Stroke" is not in v5's list of serious illnesses.
+- **#115** "Makkalu holeyalli biddiddare", children fell into the river: low.
+- **#116** "Ajji obbare mane alli iddare … Neeru olage bartide", grandmother alone with water
+  coming in: low.
+- **#118** "ಮನೆ ಕುಸಿದಿದೆ, ಒಳಗೆ ಇಬ್ಬರು ಇದ್ದಾರೆ", house collapsed with two inside: medium.
+
+On the main set, v5's Kannada patterns caught every case, but they match the exact phrasings in that
+set and miss new wording: 0 of 4 Kannada held-out cases were correct. That is the overfitting the
+main-set caveat warned about. These four cases are not fixed in Phase 3, because fixing them by
+looking at the held-out set would spoil it as a fair test. They need a broader approach (a Kannada
+word list written from outside these cases), measured on a new held-out set.
+
+## Results: medha-rules-v6 (environmental risk), 30 December 2026
+
+`supabase/migrations/20270116000100_tatpar_environment_risk.sql`. When NIRIKSHA has scored an
+**observed** river or rain reading high or severe, the worst such reading becomes one explained
+factor if it is:
+
+- within 5 km of the report's GPS;
+- assessed in the last 6 hours;
+- from the same dataset.
+
+What the factor does:
+
+- **Points.** Severe +3, high +2.
+- **Floor.** Severe risk sets a floor of high when people asked for evacuation or rescue, or are
+  trapped.
+- **Not counted** for a report about a place only, or one that says everyone is safe. The factor is
+  still shown, with the reason.
+- **Context only, 0 points:** model estimates (never above moderate), and observed risk in the
+  district when the report has no GPS. The latter asks the officer to confirm where the people are.
+- **Limits.** It never lowers a priority and never dispatches.
+- **Reassessment.** When such a reading is recorded, TATPAR proposes reassessing the open reports
+  within 5 km whose priority would change, nearest first, at most 20 per reading.
+
+| | Main set v5 | Main set v6 | Held-out v5 | Held-out v6 |
+|---|---|---|---|---|
+| Correct | 50 | **51** | 22 | **23** |
+| Under-triage | 0 | 0 | 4 | 4 |
+| Over-triage | 4 | 4 | 0 | 0 |
+
+- **What changed:** only #55 and #124, families at the river under severe observed risk, both
+  medium to high.
+- **What did not move:** far (#125), old (#126), model-estimate (#127), "we are all safe" (#128),
+  place-only (#58, #129) and no-GPS (#131) readings. Their behaviour is also asserted in
+  `tests/tatpar-environment.test.mjs`.
+
+**Independence.** The held-out environment cases were written together with this rule's plan, so
+they are less independent than the other held-out groups. The rule's thresholds (5 km, 6 hours,
++3/+2) were set in the plan before either set was run.
 
 ## Limits
 

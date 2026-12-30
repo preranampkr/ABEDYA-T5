@@ -83,7 +83,7 @@ test('look-alikes and safe reports set no floor', async () => {
 test('a floor raises the level, is explained, and never lowers it', async () => {
   const low = await report('Child fell into the river', null, { urgency: 'low' })
   const a = await calc(low)
-  assert.equal(a.algorithmVersion, 'medha-rules-v5')
+  assert.equal(a.algorithmVersion, 'medha-rules-v6')
   assert.equal(a.priority, 'critical')
   const f = a.factors.find((x) => x.key === 'life-safety-floor')
   assert.equal(f.points, 0, 'the floor adds no points; the score stays as it was')

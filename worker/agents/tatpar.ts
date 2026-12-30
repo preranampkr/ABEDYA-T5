@@ -12,6 +12,10 @@ import { loadEnvironment, loadIncident, loadQuietArea, type Agent, type QuietEvi
  * (blocked, on scene, or a note) asks for the assessment to be run again, with the
  * field report named in the rationale. Supplies-only and "en route" reports carry
  * no such information and are ignored.
+ *
+ * An observed high or severe environmental risk (risk.assessed, medha-rules-v6) asks for the open
+ * reports within 5 km to be assessed again, but only those whose priority would change, at most
+ * MAX_RISK_REASSESSMENTS per reading, nearest first. It never dispatches anything.
  */
 interface PriorityPreview {
   stored: { priority: string; score: number; confidence: number; algorithmVersion: string } | null
@@ -37,6 +41,7 @@ export const tatpar: Agent = {
         idempotencyKey: `tatpar.quiet:${area.id}`,
       }]
     }
+    if (task.event.type === 'risk.assessed') return reassessNearRisk(db, String(task.event.payload.riskId ?? task.event.aggregateId), task.event.id)
     const reportId = String(
       task.event.type === 'incident.primary_changed' ? task.event.payload.newReportId : task.event.payload.reportId ?? task.event.aggregateId,
     )
@@ -173,4 +178,39 @@ export function quietSignificance(ev: QuietEvidence): { significance: 'high' | '
   if (ev.quietMinutes >= 120) { points += 1; reasons.push(`silent for ${ev.quietMinutes} min (+1)`) }
   if (reasons.length === 0) reasons.push('no aggravating factor')
   return { significance: points >= 5 ? 'high' : points >= 3 ? 'moderate' : 'low', points, reasons }
+}
+
+export const MAX_RISK_REASSESSMENTS = 20
+
+interface ReportsNearRisk {
+  riskId: string
+  level: string
+  kind: string | null
+  place: string
+  source: string
+  counts: boolean
+  reports: Array<{ reportId: string; km: number }>
+}
+
+async function reassessNearRisk(db: Parameters<Agent['handle']>[1]['db'], riskId: string, eventId: number | string): Promise<ProposedAction[]> {
+  const near = await db.rpc<ReportsNearRisk | null>('agent_reports_near_risk', { p_risk_id: riskId })
+  if (!near?.counts) return []
+  const proposals: ProposedAction[] = []
+  for (const { reportId, km } of near.reports) {
+    if (proposals.length >= MAX_RISK_REASSESSMENTS) break
+    const preview = await db.rpc<PriorityPreview>('agent_priority_preview', { p_report_id: reportId })
+    // Only an assessed report whose priority would change; a score-only change is left for the next reassessment.
+    if (!preview?.stored || preview.preview.priority === preview.stored.priority) continue
+    const evidence = preview.addedFactors.map((f) => `+ ${f.label}${f.points ? ` (${f.points > 0 ? '+' : ''}${f.points})` : ''}`).join('; ')
+    proposals.push({
+      actionType: 'tatpar.assess_incident',
+      targetId: reportId,
+      args: { reportId, riskId, riskLevel: near.level, distanceKm: km, before: preview.stored, after: preview.preview },
+      rationale: `NIRIKSHA scored ${near.place} (${near.source}) ${near.level}, observed, ${km} km from ${reportId}. ` +
+        `Its assessment would change from ${preview.stored.priority} (score ${preview.stored.score}) to ${preview.preview.priority} ` +
+        `(score ${preview.preview.score})${evidence ? `. Evidence: ${evidence}` : ''}. This changes priority only; dispatch still needs a person.`,
+      idempotencyKey: `tatpar.assess:${reportId}:risk:${eventId}`,
+    })
+  }
+  return proposals
 }

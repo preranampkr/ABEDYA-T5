@@ -57,7 +57,7 @@ sequenceDiagram
     Cit-->>P: answers shown beside the comparison
   end
   N->>T: incident changed
-  T->>T: score (rules medha-rules-v4) → priority
+  T->>T: score (rules medha-rules-v6) → priority
   T->>P: verify incident? (supervised)
   P-->>T: approve
   T->>K: incident verified
