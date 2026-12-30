@@ -17,13 +17,24 @@ but not connected to the live app.
 | No double allocation | Every unit has one holder. Only the holder can send it or hand it over, and it gives it up the moment it does. No agreement with other phones is needed. |
 | Weak, short links | Phones compare how far their logs go and send only what is missing, oldest first. A cut meeting keeps what arrived. |
 | Lost or seized phone | Storage is encrypted: with a Keystore key in the Android app, or a passphrase (PBKDF2, AES-GCM). Contact and medical details are encrypted to coordinators, so other phones carry but cannot read them. Links are encrypted; strangers and phones reported lost are refused. |
-| Back to ABHEDYA | Key and content come from the signed entry, so two phones uploading the same need create one report. A changed story becomes a second report, which NIRIKSHA handles as usual. |
+| Back to ABHEDYA | Key and content come from the signed entry, so two phones uploading the same need create one report. A changed story becomes a second report, which NIRIKSHA handles as usual. Only what someone entered is sent: no position means no coordinates (source `unverified`), typed coordinates are `manual`, and urgency, needs and district are never guessed. |
 
 ## Tested
 
-`node --test tests/setu.test.mjs tests/setu-link.test.mjs` runs 17 tests. The link tests drop the connection at different points, restart a phone and turn strangers away. The split-and-merge test plays 12 random stories (3 to 6 phones,
+`node --test tests/setu.test.mjs tests/setu-link.test.mjs` runs 23 tests. The link tests drop the connection at different points, restart a phone and turn strangers away. The split-and-merge test plays 12 random stories (3 to 6 phones,
 clocks up to an hour wrong, changing groups, links cut mid-message) and audits every phone. The same stories
 run through a last-write-wins app as a control, which does lose updates and promise boats twice.
+
+## Audit fixes (30 December 2026)
+
+- A phone's entries must move forward in time. A tampered app can no longer date an entry before its own
+  handover to take back a boat another phone already sent.
+- If saving fails, the change is undone, so it is never shared and cannot be promised again after a restart.
+- A phone added by a lost phone after the loss is refused once the loss is known, whichever news arrives first.
+- A hello is not signed, so it no longer marks a phone as copied. Phones exchange signed entries instead, and
+  only two different signed entries under one number count.
+- Long messages are split by bytes, never in the middle of an emoji, so Kannada text fits Nearby's 32 KB limit.
+  If a piece fails to send, the Android app drops the link and reconnects rather than leave a gap.
 
 ## Honest limits
 
@@ -34,7 +45,10 @@ run through a last-write-wins app as a control, which does lose updates and prom
   repeated tag when they meet but cannot prevent it.
 - **Copied phones.** A phone cloned or restored from an old backup could spend its stock twice. It is noticed when
   the histories meet, not before; those phones will not agree until a person steps in.
-- **Loss reports travel like other news.** Phones that have not heard it still trust the lost phone.
+- **Loss reports travel like other news.** Phones that have not heard it still trust the lost phone, and the
+  phones it added after the loss.
+- **A stolen control phone can still report others lost** or add stock until its own loss is known. Those
+  entries are marked for a person to check, not undone.
 - **Metadata is visible to members:** needs, places and names are readable on every enrolled phone.
 - Encryption keys are long-lived: someone who records links and later takes an unlocked phone could read them.
 - A short passphrase can be guessed. The log is never trimmed, so it grows for as long as the event lasts.

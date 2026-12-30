@@ -102,8 +102,20 @@ class Radio(private val context: Context, private val emit: (JSONObject) -> Unit
         status()
     }
 
+    /**
+     * A message that fails to go would leave a gap inside a longer message, so the link is dropped
+     * instead: both phones reconnect and start again from a fresh hello, losing nothing.
+     */
     fun send(peer: String, text: String) {
-        if (peer in connected) client.sendPayload(peer, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
+        if (peer !in connected) return
+        client.sendPayload(peer, Payload.fromBytes(text.toByteArray(Charsets.UTF_8)))
+            .addOnFailureListener {
+                lastCall = "send failed: ${reason(it)}"
+                client.disconnectFromEndpoint(peer)
+                down(peer)
+                again(peer)
+                status()
+            }
     }
 
     /** Says why the radio is off, for a cause outside this class. */

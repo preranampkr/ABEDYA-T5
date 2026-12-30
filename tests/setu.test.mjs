@@ -191,3 +191,115 @@ test('two phones find signal: ABHEDYA gets each need once, and a changed story a
   assert.deepEqual(rows.map((x) => x.summary), ['Three people on a roof', 'Eight people on a roof, water rising'])
   assert.ok(!JSON.stringify(await t.query('select * from public.sanket_report_contacts')).includes('9000000321'))
 })
+
+// ---- Audit fixes (30 December 2026) ----
+
+const enc = new TextEncoder()
+const b64u = (bytes) => Buffer.from(bytes).toString('base64url')
+const sha16 = async (text) => b64u(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(text)))).slice(0, 16)
+/** What a tampered app could send: correctly signed and chained, with any time it likes. */
+async function forge(node, body, t) {
+  const keys = JSON.parse(await node.snapshot()).keys
+  const priv = await crypto.subtle.importKey('jwk', keys[1], { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+  const mine = node.ops.filter((o) => o.d === node.me.id).sort((a, b) => a.n - b.n)
+  const last = mine.at(-1)
+  const signedText = (o) => JSON.stringify([o.d, o.n, o.t, o.p, o.b])
+  const op = { d: node.me.id, n: mine.length + 1, t, p: last ? await sha16(signedText(last) + last.s) : '', b: body }
+  const s = b64u(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, priv, enc.encode(signedText(op)))))
+  return { ...op, s }
+}
+
+test('a tampered phone cannot backdate an entry to take back a boat it already handed over', async () => {
+  const [control, asha] = await team('Control', 'Asha')
+  const house = await control.record('need', need())
+  const boat = await control.addStock('BOAT-1', 'rescue_boat', 1)
+  await control.handOver(boat, asha.me.id)
+  await meet(control, asha)
+  const sent = await asha.use(boat, house)
+  const handover = control.ops.find((o) => o.b.k === 'move')
+  const backdated = await forge(control, { k: 'use', s: boat, q: 1, r: house }, [handover.t[0] - 1, 0])
+  assert.deepEqual(await asha.receive([backdated]), { added: 0, refused: 1 })
+  assert.equal(asha.state.uses[sent].by, asha.me.id, 'Asha still sent the boat')
+  assert.equal(Object.keys(asha.state.uses).length, 1)
+  // The same entry dated after the handover is accepted and refused by the rules: Control no longer holds it.
+  const later = await forge(control, { k: 'use', s: boat, q: 1, r: house }, [handover.t[0] + 1, 0])
+  assert.deepEqual(await asha.receive([later]), { added: 1, refused: 0 })
+  assert.equal(Object.keys(asha.state.uses).length, 1)
+  assert.match(asha.state.rejected.at(-1).why, /did not hold/)
+})
+
+test('a phone added by a coordinator phone after it was reported lost is not trusted, whichever news arrives first', async () => {
+  const [control, asha, ravi] = await team('Control', 'Asha', 'Ravi')
+  const second = await SetuNode.create('Second control')
+  await second.join(await control.enrol(second.me, 'coordinator'))
+  await allMeet([control, asha, ravi, second])
+  await second.reportLost(control.me.id) // Control's phone is taken
+  const thief = await SetuNode.create('Thief')
+  await thief.join(await control.enrol(thief.me, 'volunteer'))
+  const enrolment = control.ops.find((o) => o.b.k === 'enrol' && o.b.device.id === thief.me.id)
+  const report = second.ops.find((o) => o.b.k === 'lost')
+  // Ravi hears of the new phone first, then of the loss; Asha the other way round.
+  await ravi.receive([enrolment])
+  await assert.doesNotReject(ravi.trust(thief.hello()))
+  await ravi.receive([report])
+  await asha.receive([report])
+  await assert.rejects(asha.trust(thief.hello()), refuses('lost_device'))
+  await asha.receive([enrolment])
+  for (const n of [ravi, asha]) {
+    await assert.rejects(n.trust(thief.hello()), refuses('lost_device'))
+    assert.equal(n.state.devices[thief.me.id].revoked, true)
+    assert.equal(n.state.devices[thief.me.id].lost, true, 'treated as lost: no stock can be handed to it, nothing sealed for it')
+  }
+  assert.equal(await ravi.fingerprint(), await asha.fingerprint())
+  // A phone Control added before the loss is still trusted.
+  await assert.doesNotReject(asha.trust(second.hello()))
+})
+
+test('a forged hello cannot make a phone think another was copied; a real copy is still caught', async () => {
+  const [control, asha] = await team('Control', 'Asha')
+  await control.record('need', need())
+  await meet(control, asha)
+  const h = asha.hello()
+  const forged = { ...h, have: { ...h.have, [control.me.id]: [h.have[control.me.id][0], 'AAAAAAAAAAAAAAAA'] } }
+  const evidence = control.missingFor(forged)
+  assert.equal(control.forked.size, 0)
+  await asha.receive(evidence)
+  assert.equal(asha.forked.size, 0, 'Control\'s own signed entry matches what Asha has')
+
+  // A real copy: a phone restored from an old save writes a different entry under the same number.
+  const old = await control.snapshot()
+  await control.record('need', need({ what: 'Written on the original' }))
+  const copy = await SetuNode.restore(old)
+  await copy.record('need', need({ what: 'Written on the copy' }))
+  await meet(control, asha)
+  await asha.receive(copy.missingFor(asha.hello()))
+  assert.ok(asha.forked.has(control.me.id))
+})
+
+test('a need recorded with only words goes to ABHEDYA with nothing made up', async (tt) => {
+  const [, asha] = await team('Control', 'Asha')
+  const r = await asha.record('need', { what: 'Two people stuck', place: 'Near the bridge' })
+  const [u] = abhedyaUploads(asha.state.records[r], (d) => asha.state.devices[d].name)
+  assert.deepEqual(u.report.location, { label: 'Near the bridge', locality: '', taluk: '', district: '', latitude: null, longitude: null, source: 'unverified' })
+  assert.equal(u.report.category, 'other')
+  assert.equal('urgency' in u.report, false)
+  assert.deepEqual(u.report.assistanceNeeds, [])
+  // 0, 0 and impossible values are not positions.
+  for (const [lat, lng] of [[0, 0], ['', ''], [95, 10], ['13.5', 'east']]) {
+    const x = await asha.record('need', { what: 'x', lat, lng })
+    const [v] = abhedyaUploads(asha.state.records[x], () => 'Asha')
+    assert.equal(v.report.location.latitude, null, `${lat}, ${lng}`)
+  }
+  const typed = await asha.record('need', need())
+  assert.deepEqual(abhedyaUploads(asha.state.records[typed], () => 'Asha')[0].report.location,
+    { label: 'Near the temple', locality: 'Kota', taluk: 'Brahmavar', district: 'Udupi', latitude: 13.5232, longitude: 74.7069, source: 'manual' })
+
+  const t = await createTestDb()
+  tt.after(() => t.db.close())
+  const user = await t.createUser({ displayName: 'Phone of Asha' })
+  const { data, error } = await t.rpc(user, 'ops_submit_report', { p_idempotency_key: u.key, p_report: u.report, p_simulation_run_id: null })
+  assert.equal(error, null)
+  assert.equal(data.ok, true, JSON.stringify(data))
+  const [row] = await t.query('select latitude, longitude, location_source::text, category::text, urgency::text, district from public.sanket_reports')
+  assert.deepEqual(row, { latitude: null, longitude: null, location_source: 'unverified', category: 'other', urgency: 'medium', district: '' })
+})

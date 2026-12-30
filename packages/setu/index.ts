@@ -41,7 +41,13 @@ export interface SetuRecord {
 }
 export interface Use { id: string; stock: string; q: number; record: string; by: string; at: number; returned: boolean }
 export interface Stock { id: string; tag: string; item: string; total: number; held: Record<string, number>; duplicateTag: boolean }
-export interface DeviceInfo extends Identity { role: Role; lost: boolean; lostAfter: number | null }
+export interface DeviceInfo extends Identity {
+  role: Role; lost: boolean; lostAfter: number | null
+  /** The phone that added this one, and that phone's entry number when it did. */
+  enrolledBy: string; enrolledAt: number
+  /** Added by a phone after it was reported lost: treated as lost from the start. */
+  revoked: boolean
+}
 export interface SetuState {
   devices: Record<string, DeviceInfo>
   records: Record<string, SetuRecord>
@@ -108,21 +114,25 @@ const signed = (op: Omit<Op, 's'>) => JSON.stringify([op.d, op.n, op.t, op.p, op
 const chainHash = (op: Op) => hash(signed(op) + op.s, 16)
 const compare = (a: Op, b: Op) => a.t[0] - b.t[0] || a.t[1] - b.t[1] || (a.d < b.d ? -1 : a.d > b.d ? 1 : a.n - b.n)
 const wholeNumber = (q: unknown): q is number => Number.isSafeInteger(q) && (q as number) > 0
+const validTime = (t: unknown): t is [number, number] =>
+  Array.isArray(t) && t.length === 2 && t.every((x) => Number.isSafeInteger(x) && x >= 0)
+/** A phone's own entries must move forward in time; an earlier-dated one could rewrite what others already acted on. */
+const after = (t: [number, number], prev: [number, number]) => t[0] > prev[0] || (t[0] === prev[0] && t[1] > prev[1])
 
 /** Computes what the screen shows from a log. Same operations in, same state out. */
 export function fold(ops: Iterable<Op>): SetuState {
   const s: SetuState = { devices: {}, records: {}, stock: {}, uses: {}, rejected: [], suspect: [] }
   const tags = new Map<string, Stock>()
-  for (const op of [...ops].sort(compare)) {
+  const sorted = [...ops].sort(compare)
+  for (const op of sorted) {
     const id = opId(op)
     const b = op.b
     const reject = (why: string) => { s.rejected.push({ op: id, why }) }
     const author = s.devices[op.d]
     const isCoordinator = author?.role === 'coordinator'
-    if (author?.lostAfter != null && op.n > author.lostAfter) s.suspect.push(id)
     switch (b.k) {
       case 'enrol':
-        s.devices[b.device.id] ??= { ...b.device, role: b.role, lost: false, lostAfter: null }
+        s.devices[b.device.id] ??= { ...b.device, role: b.role, lost: false, lostAfter: null, enrolledBy: op.d, enrolledAt: op.n, revoked: false }
         break
       case 'record': {
         const fields: SetuRecord['fields'] = {}
@@ -181,6 +191,23 @@ export function fold(ops: Iterable<Op>): SetuState {
         break
       }
     }
+  }
+  // A phone added by a lost phone after the loss is not trusted, nor anything it added in turn. The
+  // loss report may arrive after the enrolment, so this is decided on the whole log, not in order.
+  for (let changed = true; changed;) {
+    changed = false
+    for (const d of Object.values(s.devices)) {
+      const enroller = s.devices[d.enrolledBy]
+      if (d.revoked || d.enrolledBy === d.id || enroller?.lostAfter == null || d.enrolledAt <= enroller.lostAfter) continue
+      d.revoked = true
+      d.lost = true
+      d.lostAfter = 0
+      changed = true
+    }
+  }
+  for (const op of sorted) {
+    const lostAfter = s.devices[op.d]?.lostAfter
+    if (lostAfter != null && op.n > lostAfter) s.suspect.push(opId(op))
   }
   return s
 }
@@ -248,6 +275,26 @@ export class SetuNode {
     const op: Op = { ...unsigned, s }
     this.#accept(op, await chainHash(op))
     return opId(op)
+  }
+  /** This phone's own entry count; pass it to `discardOwnAfter` to undo what follows. */
+  get written(): number { return this.#logs.get(this.me.id)?.length ?? 0 }
+  /**
+   * Forgets this phone's own entries after the first `keep`, when saving them failed. Only safe for
+   * entries that were never sent: SetuLink saves before it shares, so a failed save is never sent.
+   */
+  discardOwnAfter(keep: number): Promise<void> {
+    return this.#exclusive(async () => {
+      const log = this.#logs.get(this.me.id)
+      if (!log || log.length <= keep) return
+      log.length = keep
+      if (keep) this.#heads.set(this.me.id, await chainHash(log[keep - 1]))
+      else {
+        this.#logs.delete(this.me.id)
+        this.#heads.delete(this.me.id)
+        if (this.root === this.me.id) this.root = '' // the network was never started
+      }
+      this.#cache = null
+    })
   }
   #requireCoordinator() {
     if (this.state.devices[this.me.id]?.role !== 'coordinator') throw new SetuError('forbidden', 'Only a coordinator can do this.')
@@ -398,7 +445,8 @@ export class SetuNode {
           }
           const genesis = op.b.k === 'enrol' && op.d === this.root && op.n === 1 && op.b.device.id === this.root
           const author = genesis && op.b.k === 'enrol' ? op.b.device : this.#publicKeyOf(op.d)
-          if (!author || op.n !== count + 1 || !(await this.#valid(op, author))) { refused++; continue }
+          const prev = this.#logs.get(op.d)?.[count - 1]
+          if (!author || op.n !== count + 1 || !validTime(op.t) || (prev && !after(op.t, prev.t)) || !(await this.#valid(op, author))) { refused++; continue }
           if (op.p !== (this.#heads.get(op.d) ?? '')) { this.forked.add(op.d); refused++; continue }
           if (op.b.k === 'enrol') {
             const byCoordinator = genesis || this.state.devices[op.d]?.role === 'coordinator'
@@ -423,6 +471,7 @@ export class SetuNode {
   /** The other phone's identity, if a coordinator known here enrolled it and it was not reported lost. */
   async trust(h: Hello): Promise<Identity> {
     const known = this.state.devices[h.id]
+    if (known?.revoked) throw new SetuError('lost_device', `${known.name} was added by a phone after it was reported lost. Nothing was shared.`)
     if (known?.lost) throw new SetuError('lost_device', `${known.name} was reported lost. Nothing was shared.`)
     if (known) return known
     const enroller = this.state.devices[h.cert.d]
@@ -430,14 +479,21 @@ export class SetuNode {
       await hash(h.cert.b.device.sign + h.cert.b.device.box, 16) !== h.id) {
       throw new SetuError('unknown_device', 'This phone is not part of the network. Nothing was shared.')
     }
+    if (enroller.lostAfter != null && h.cert.n > enroller.lostAfter) {
+      throw new SetuError('lost_device', `${h.cert.b.device.name} was added by a phone after it was reported lost. Nothing was shared.`)
+    }
     return h.cert.b.device
   }
   /** What the other phone is missing, oldest first, so a meeting cut short still leaves a usable log. */
   missingFor(h: Hello): Op[] {
+    // The hello is not signed, so a different head proves nothing by itself. Send our signed entry at
+    // that number instead: the other phone checks it in `receive` and flags a copy only on real evidence.
+    const evidence: Op[] = []
     for (const [d, [n, head]] of Object.entries(h.have)) {
-      if (this.#logs.get(d)?.length === n && this.#heads.get(d) !== head) this.forked.add(d)
+      const log = this.#logs.get(d)
+      if (log?.length === n && n > 0 && this.#heads.get(d) !== head) evidence.push(log[n - 1])
     }
-    return this.ops.filter((o) => o.n > (h.have[o.d]?.[0] ?? 0)).sort(compare)
+    return [...evidence, ...this.ops.filter((o) => o.n > (h.have[o.d]?.[0] ?? 0)).sort(compare)]
   }
   async #link(peer: Identity): Promise<Key> {
     let key = this.#links.get(peer.id)
@@ -535,19 +591,38 @@ export interface AbhedyaUpload { key: string; label: string; report: Record<stri
  */
 export function abhedyaUploads(record: SetuRecord, authorName: (device: string) => string): AbhedyaUpload[] {
   if (record.type !== 'need') return []
-  const text = (f: string, fallback = '') => String(record.history[f]?.[0]?.value ?? fallback)
+  // Only what someone entered is sent. Nothing is filled in: a guessed urgency, place or position
+  // would be scored by TATPAR and matched by NIRIKSHA as if a person had said it.
+  const text = (f: string) => {
+    const v = record.history[f]?.[0]?.value
+    return v == null ? '' : String(v).trim()
+  }
+  const lat = coordinate(record.history.lat?.[0]?.value, 90)
+  const lng = coordinate(record.history.lng?.[0]?.value, 180)
+  const located = lat !== null && lng !== null && !(lat === 0 && lng === 0)
+  const urgency = text('urgency')
+  const needs = text('needs').split(',').map((x) => x.trim()).filter(Boolean)
   return (record.history.what ?? []).map((v) => ({
     key: `abh-setu-${v.op}`,
     label: `SETU: ${String(v.value)}`,
     report: {
-      reportType: 'sos', category: text('category', 'flooding'), urgency: text('urgency', 'high'),
-      assistanceNeeds: text('needs', 'rescue').split(','),
+      // ABHEDYA requires a category; "other" says nobody chose one. Urgency left out gets the server's default.
+      reportType: 'sos', category: text('category') || 'other', ...(urgency ? { urgency } : {}),
+      assistanceNeeds: needs,
       summary: String(v.value), details: `${String(v.value)} (Recorded offline by ${authorName(v.by)}, SETU entry ${v.op})`,
       location: {
-        label: text('place'), locality: text('locality'), taluk: text('taluk'), district: text('district', 'Udupi'),
-        latitude: Number(text('lat')), longitude: Number(text('lng')), source: 'device',
+        label: text('place'), locality: text('locality'), taluk: text('taluk'), district: text('district'),
+        // Typed on a phone, not a GPS fix: "manual". With no position, "unverified".
+        latitude: located ? lat : null, longitude: located ? lng : null, source: located ? 'manual' : 'unverified',
       },
+      // ABHEDYA requires a contact; SETU phones cannot read it, so this says so and asks not to be called.
       reporter: { name: 'Reported through SETU', phone: 'Held by SETU coordinator', contactPreference: 'none' },
     },
   }))
+}
+
+function coordinate(value: Value | undefined, limit: number): number | null {
+  if (value == null || value === '' || typeof value === 'boolean') return null
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : null
 }

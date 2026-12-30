@@ -21,7 +21,9 @@ export interface LinkOptions {
 }
 
 const OPS_PER_MESSAGE = 8
-const PIECE = 20_000 // characters; Nearby carries at most 32 KB in one message
+// Nearby carries at most 32,768 bytes in one message. A JavaScript character becomes at most 3 bytes
+// of UTF-8 (Kannada letters take 3), so 10,000 characters plus the 1-character marker always fit.
+const PIECE = 10_000
 const MAX_MESSAGE = 8_000_000
 
 export class SetuLink {
@@ -46,18 +48,34 @@ export class SetuLink {
   #send(peer: string, message: Message) {
     if (!this.peers.has(peer)) return
     const text = JSON.stringify(message)
-    for (let i = 0; i < text.length; i += PIECE) this.#o.send(peer, (i + PIECE < text.length ? '+' : '.') + text.slice(i, i + PIECE))
+    for (let i = 0; i < text.length;) {
+      let end = Math.min(i + PIECE, text.length)
+      // Never split an emoji or other character stored as two halves: half of one cannot be sent.
+      const code = text.charCodeAt(end - 1)
+      if (end < text.length && code >= 0xd800 && code <= 0xdbff) end--
+      this.#o.send(peer, (end < text.length ? '+' : '.') + text.slice(i, end))
+      i = end
+    }
   }
   #tell(except?: string) {
     for (const p of this.peers.values()) if (p.identity && p.id !== except) this.#send(p.id, { m: 'changed' })
   }
   async #save() { await this.#o.save(await this.node.snapshot()) }
+  /**
+   * Runs a change made on this phone and saves it. If saving fails the change is undone, so it can
+   * never be shared: a phone that restarts without it could promise the same boat again.
+   */
+  async #commit<T>(change: () => Promise<T>): Promise<T> {
+    const before = this.node.written
+    const result = await change()
+    try { await this.#save() } catch (e) { await this.node.discardOwnAfter(before); throw e }
+    return result
+  }
 
   /** Runs a change made on this phone, saves it, then lets connected phones know. */
   act<T>(change: () => Promise<T>): Promise<T> {
     return this.#turn(async () => {
-      const result = await change()
-      await this.#save()
+      const result = await this.#commit(change)
       this.#tell()
       this.#o.changed?.()
       return result
@@ -81,8 +99,8 @@ export class SetuLink {
     return this.#turn(async () => {
       const peer = this.peers.get(id)
       if (!peer?.wantsToJoin) return
-      const bundle = await this.node.enrol(peer.wantsToJoin, role)
-      await this.#save()
+      const joining = peer.wantsToJoin
+      const bundle = await this.#commit(() => this.node.enrol(joining, role))
       this.#send(id, { m: 'welcome', bundle })
       peer.identity = peer.wantsToJoin
       peer.wantsToJoin = null

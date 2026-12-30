@@ -17,7 +17,7 @@ async function lab(...names) {
           const w = wires.get(key(name, peer))
           if (!w) return
           if (w.left-- <= 0) { cut(name, peer); return }
-          assert.ok(piece.length <= 32_000, 'fits one radio message')
+          assert.ok(Buffer.byteLength(piece, 'utf8') <= 32_768, 'fits one radio message, counted in bytes')
           void phones[peer].link.received(name, piece)
         },
         save: (s) => { phone.disk = s; phone.saves++ },
@@ -149,4 +149,45 @@ test('strangers get an explanation and nothing else; only a coordinator can add 
   assert.match(Newcomer.link.peers.get('Asha').refused, /Only the control phone/)
   assert.equal(Object.keys(Stranger.node.state.records).length, 0)
   assert.equal(Newcomer.node.ops.length, 0)
+})
+
+test('if saving fails, the change is undone and never shared later', async () => {
+  const { phones, near, settle, same, join } = await lab('Control', 'Asha')
+  const { Control, Asha } = phones
+  await Control.link.act(() => Control.node.found())
+  await join('Control', 'Asha')
+  const boat = await Control.link.act(() => Control.node.addStock('Boat 1', 'rescue_boat', 1))
+  const need = await Control.link.act(() => Control.node.record('need', { what: 'Roof' }))
+  const before = Control.node.written
+  const healthy = Control.link
+  const failing = new SetuLink(Control.node, { send: () => assert.fail('nothing may be sent'), save: () => { throw new Error('disk full') } })
+  await assert.rejects(failing.act(() => Control.node.use(boat, need)), /disk full/)
+  assert.equal(Control.node.written, before, 'the unsaved entry is gone')
+  assert.equal(Control.node.held(boat), 1, 'the boat was not promised')
+  // A later hello from Asha must not carry it, and the next real change continues the chain.
+  Control.link = healthy
+  near('Control', 'Asha')
+  await settle()
+  await Control.link.act(() => Control.node.use(boat, need))
+  await settle()
+  await same('Control', 'Asha')
+  assert.equal(Object.keys(Asha.node.state.uses).length, 1)
+  assert.equal(Asha.node.forked.size, 0)
+  assert.equal(Control.node.ops.filter((o) => o.b.k === 'use').length, 1)
+  // After a restart from disk, the phone holds exactly what it saved.
+  const restored = await SetuNode.restore(Control.disk)
+  assert.equal(restored.held(boat), 0)
+})
+
+test('long messages in Kannada and with emoji fit the radio and arrive whole', async () => {
+  const { phones, settle, same, join } = await lab('Control', 'Asha')
+  const { Control, Asha } = phones
+  await Control.link.act(() => Control.node.found())
+  const story = 'ಮನೆಯೊಳಗೆ ನೀರು ಬರುತ್ತಿದೆ, ಅಜ್ಜಿ ಒಬ್ಬರೇ ಇದ್ದಾರೆ 🚣 '.repeat(400)
+  for (let i = 0; i < 6; i++) await Control.link.act(() => Control.node.record('need', { what: `${i} ${story}` }))
+  await join('Control', 'Asha') // the welcome bundle carries every entry, in many pieces
+  await settle()
+  await same('Control', 'Asha')
+  assert.equal(Object.keys(Asha.node.state.records).length, 6)
+  assert.ok(Object.values(Asha.node.state.records).every((r) => String(r.fields.what[0].value).endsWith(story)))
 })
