@@ -90,7 +90,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
     nativeName: 'तत्पर',
     title: 'Triage and Assessment',
     responsibility: 'Computes authoritative incident priority and verifies assessed incidents.',
-    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed', 'field.reported', 'area.quiet'],
+    consumes: ['incident.consolidated', 'incident.assessed', 'incident.primary_changed', 'field.reported', 'area.quiet', 'risk.assessed'],
     proposes: ['tatpar.assess_incident', 'tatpar.verify_incident', 'tatpar.review_incident_priority', 'tatpar.assess_quiet_area'],
   },
   RAKSHA: {

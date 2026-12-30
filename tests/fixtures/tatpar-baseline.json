@@ -1,5 +1,5 @@
 {
   "note": "Cases TATPAR under-triages today (below their floor). The accuracy test fails if any other case does. Remove ids as rules improve; never add one.",
-  "algorithm": "medha-rules-v5",
+  "algorithm": "medha-rules-v6",
   "underTriage": []
 }

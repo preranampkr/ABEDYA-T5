@@ -7,7 +7,7 @@ modules, not agents.
 | Agent | Name | Responsibility | Consumes | Proposes |
 |---|---|---|---|---|
 | NIRIKSHA | निरीक्षा | Incident intelligence: watches environmental data, raises risk events and consolidates duplicate reports into incidents | `observation.recorded`, `incident.reported`, `incident.primary_review_needed` | `niriksha.record_risk`, `niriksha.consolidate_report`, `niriksha.replace_primary` |
-| TATPAR | तत्पर | Triage and assessment: sets the authoritative priority of every report and verifies each incident's primary report | `incident.consolidated`, `incident.assessed`, `incident.primary_changed` | `tatpar.assess_incident`, `tatpar.verify_incident`, `tatpar.review_incident_priority` |
+| TATPAR | तत्पर | Triage and assessment: sets the authoritative priority of every report and verifies each incident's primary report | `incident.consolidated`, `incident.assessed`, `incident.primary_changed`, `field.reported`, `area.quiet`, `risk.assessed` | `tatpar.assess_incident`, `tatpar.verify_incident`, `tatpar.review_incident_priority` |
 | RAKSHA | रक्षा | Resource allocation and dispatch, one response per incident | `incident.verified`, `incident.priority_changed` | `raksha.dispatch_unit`, `raksha.review_response` |
 | SANDESH | संदेश | Communication and alerts, built only from verified facts | `incident.assessed`, `incident.consolidated`, `incident.primary_changed`, `dispatch.*`, `risk.assessed` | `sandesh.citizen_update`, `sandesh.public_alert` |
 
@@ -78,12 +78,19 @@ never rewritten (`niriksha_dispatch_links` records which incident an order belon
   labels and proposes one only with 50+ live decisions and no new wrong join; it never applies it.
   An administrator applies it with `niriksha_set_threshold` (reason, audited, refused if the labels
   do not support it).
-- **TATPAR life-safety floors** (`medha_life_floor`, `medha-rules-v5`): facts that threaten life set a
+- **TATPAR life-safety floors** (`medha_life_floor`, from `medha-rules-v5`): facts that threaten life set a
   minimum priority whatever the points (critical: trapped with rising water, in the water, buried,
   not breathing, live wires with people; high: vulnerable people who need help, serious injury,
   labour, dependence on dialysis, oxygen or insulin, access cut off). Quoted, in English and
   Kannada; a floor from a linked report applies, naming it. A floor only raises; people can still
   override. Measured on 60 labelled cases (`docs/TATPAR-ACCURACY.md`).
+- **TATPAR environmental risk** (`medha-rules-v6`): an observed high or severe river or rain reading
+  within 5 km and 6 hours (same dataset) adds one quoted factor (severe +3, high +2). Severe risk
+  with people asking for evacuation or rescue sets a floor of high. It is not counted for
+  place-only reports or households that say they are safe. Model estimates, and readings for
+  reports without GPS, are context with 0 points. On `risk.assessed`, TATPAR proposes reassessing
+  nearby open reports whose priority would change (at most 20, via `agent_reports_near_risk`). It
+  never dispatches.
 - **Contradictions**: a would-be link whose reports disagree on a life-safety fact (0 trapped against
   some trapped, or "everyone is safe" against people trapped) goes to review instead. Softer
   disagreements (counts, water depth, injuries, damage, urgency) are listed in the incident picture.
