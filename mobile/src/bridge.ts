@@ -4,7 +4,7 @@ export type RadioEvent =
   | { e: 'up'; peer: string; name: string; digits: string }
   | { e: 'down'; peer: string }
   | { e: 'msg'; peer: string; text: string }
-  | { e: 'radio'; on: boolean; detail: string }
+  | { e: 'radio'; on: boolean; detail: string; diagnosis?: string }
 
 export interface Bridge {
   real: boolean

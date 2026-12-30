@@ -8,7 +8,7 @@ this folder adds the radio ([Nearby Connections](https://developers.google.com/n
 
 GitHub builds it on every push that touches it: **Actions → SETU Android → the latest run → setu-debug**.
 Or build it yourself: `npm ci && npx vite build -c mobile/vite.config.ts`, then open `android/` in Android Studio.
-Each build is signed with a new test key, so uninstall the old app first. That erases its data.
+Version 0.1 had a different test key, so uninstall it before installing a later one. That erases its data.
 
 ## Two-phone test
 
@@ -20,6 +20,8 @@ Each build is signed with a new test key, so uninstall the old app first. That e
 6. Mark a missing person differently on each phone. Phone 2: **Reconnect**. Both must show **Two answers**.
 
 Write down the phone models, the distance and how long connecting took. Those are real results for the deck.
+
+If they do not connect within a minute, open **Not connecting? Screenshot this** on both phones. It says what failed.
 
 ## Limits
 

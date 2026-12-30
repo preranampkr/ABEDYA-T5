@@ -50,11 +50,12 @@ function Status() {
     <section className="cmp-card setu-status" aria-live="polite">
       <p className={linked.length ? 'cmp-ok' : 'cmp-muted'}>
         {phone.radioOn ? <Radio size={18} aria-hidden="true" /> : <WifiOff size={18} aria-hidden="true" />}{' '}
-        {!phone.radioOn ? 'Cut off. You can keep working.' : linked.length ? `Connected to ${linked.map((p) => p.identity!.name).join(', ')}` : phone.radioDetail || 'Looking for phones nearby'}
+        {!phone.radioOn ? phone.radioDetail || 'Cut off. You can keep working.' : linked.length ? `Connected to ${linked.map((p) => p.identity!.name).join(', ')}` : phone.radioDetail || 'Looking for phones nearby'}
       </p>
       {refused.map((p) => <p key={p.id} className="cmp-warn">{p.name}: {p.refused}</p>)}
       {phone.message && <p className="setu-message">{phone.message}</p>}
       <button className="cmp-btn cmp-btn-quiet" onClick={() => phone.setRadio(!phone.radioOn)}>{phone.radioOn ? 'Cut this phone off (demo)' : 'Reconnect'}</button>
+      {phone.diagnosis && <details><summary className="cmp-muted">Not connecting? Screenshot this</summary><pre className="setu-diagnosis">{phone.diagnosis}</pre></details>}
     </section>
   )
 }
@@ -65,7 +66,7 @@ function Join() {
   return (
     <section className="cmp-card">
       <h2>Join a team</h2>
-      {near.length === 0 && <p className="cmp-muted">Keep this phone next to the control phone.</p>}
+      {near.length === 0 && <p className="cmp-muted">Keep this phone next to the control phone, with SETU open on both. It can take up to a minute.</p>}
       {near.map((p) => (
         <div key={p.id} className="setu-row">
           <strong>{p.name}</strong><span>Code <b className="setu-code-big">{p.digits}</b></span>

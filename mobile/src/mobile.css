@@ -4,3 +4,5 @@ body { margin: 0; background: #0a0f0d; color-scheme: dark; }
 .setu-code-big { font-size: 1.5rem; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 .setu-status p { margin: 0; }
 section.setu-row { background: var(--c-card); }
+.setu-diagnosis { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.5; margin: 8px 0 0; }
+.setu-status summary { padding: 10px 0; cursor: pointer; }

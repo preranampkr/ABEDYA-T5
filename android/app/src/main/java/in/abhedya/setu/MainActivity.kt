@@ -23,11 +23,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var radio: Radio
     private lateinit var vault: Vault
     private var wantedName: String? = null
+    private var needsLocation = false
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val name = wantedName ?: return@registerForActivityResult
         if (missingPermissions().isEmpty()) radio.start(name)
-        else emit(JSONObject().put("e", "radio").put("on", false).put("detail", "Allow Nearby devices to connect phones"))
+        else radio.report("Android did not allow: " + missingPermissions().joinToString { it.substringAfterLast('.') } +
+            ". Open Settings, Apps, SETU, Permissions and allow it")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -35,7 +37,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         vault = Vault(this)
-        radio = Radio(this, ::emit)
+        radio = Radio(this, ::emit) {
+            // Some phones refuse to look for others without location, whatever the documentation says.
+            if (needsLocation) false
+            else { needsLocation = true; missingPermissions().isNotEmpty().also { if (it) askPermissions.launch(missingPermissions().toTypedArray()) } }
+        }
 
         val assets = WebViewAssetLoader.Builder().addPathHandler("/", ::screenFile).build()
         web = WebView(this)
@@ -89,7 +95,7 @@ class MainActivity : ComponentActivity() {
             needed += listOf(Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         }
         if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.NEARBY_WIFI_DEVICES
-        else needed += listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT < 33 || needsLocation) needed += listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
         return needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     }
 

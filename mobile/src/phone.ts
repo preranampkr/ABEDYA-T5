@@ -7,6 +7,7 @@ class Phone {
   link: SetuLink | null = null
   radioOn = false
   radioDetail = ''
+  diagnosis = ''
   message = ''
   problem = ''
   version = 0
@@ -22,7 +23,7 @@ class Phone {
 
   async boot() {
     bridge.listen((event) => {
-      if (event.e === 'radio') { this.radioOn = event.on; this.radioDetail = event.detail; this.refresh(); return }
+      if (event.e === 'radio') { this.radioOn = event.on; this.radioDetail = event.detail; this.diagnosis = event.diagnosis ?? ''; this.refresh(); return }
       if (!this.link) return
       if (event.e === 'up') this.link.connected(event.peer, event.name, event.digits)
       if (event.e === 'down') this.link.disconnected(event.peer)
