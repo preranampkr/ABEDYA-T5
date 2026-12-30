@@ -32,6 +32,9 @@ jobs:
       - name: Build the app
         run: gradle --no-daemon :app:lintDebug :app:assembleDebug
         working-directory: android
+      - name: Show code warnings
+        if: always()
+        run: cat android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true
       - uses: actions/upload-artifact@v4
         with:
           name: setu-debug

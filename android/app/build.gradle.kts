@@ -28,6 +28,8 @@ tasks.named("preBuild") {
 
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
+    // Play services brings an old Fragment that breaks permission results; this replaces it.
+    implementation("androidx.fragment:fragment:1.8.5")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.android.gms:play-services-nearby:19.3.0")
 }
