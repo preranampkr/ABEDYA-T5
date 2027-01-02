@@ -1,10 +1,13 @@
 import { useState, useSyncExternalStore, type FormEvent } from 'react'
-import { AlertTriangle, Anchor, Radio, Ship, Siren, Users, WifiOff } from 'lucide-react'
+import { AlertTriangle, Anchor, Baby, Home, MapPin, Monitor, Radio, Ship, Siren, Soup, Stethoscope, Users, WifiOff } from 'lucide-react'
 import type { SetuRecord, SetuState, Stock } from '../../packages/setu/index.ts'
 import { bridge } from './bridge'
 import { phone } from './phone'
+import { fixOf, fromHere } from './place'
+import { language, sendTo, setLanguage, t } from './words'
+import { Board } from './Board'
+import { first, ordered, peopleIn, since, stageOf } from './needs'
 
-const first = (r: SetuRecord, f: string) => String(r.fields[f]?.[0]?.value ?? '')
 const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '').trim()
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const nameOf = (state: SetuState, device: string) => state.devices[device]?.name ?? 'another phone'
@@ -13,17 +16,22 @@ const linkedIds = () => new Set([...phone.link!.peers.values()].filter((p) => p.
 
 export default function App() {
   useSyncExternalStore(phone.subscribe, phone.snapshot)
+  const [big, setBig] = useState(false)
+  if (big && phone.link?.node.root) return <Board close={() => setBig(false)} />
   if (phone.problem) return <Shell><p className="cmp-error" role="alert">{phone.problem} Ask the control phone to report this phone lost, then reinstall and join again.</p></Shell>
   if (!phone.link) return <Shell><Welcome /></Shell>
   if (!phone.link.node.root) return <Shell><Status /><Join /></Shell>
-  return <Shell><Status /><Requests /><Jump /><Needs /><People /><Supplies /><Team /></Shell>
+  return <Shell><Status /><Requests /><Jump big={() => setBig(true)} /><Needs /><People /><Supplies /><Team /><Field /></Shell>
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="cmp-app">
       <header className="cmp-header"><p className="cmp-brand"><Siren size={20} aria-hidden="true" /><strong>SETU</strong> <span>{phone.link?.node.me.name ?? 'by ABHEDYA'}</span></p>
-        {!bridge.real && <span className="cmp-tag is-sim">Test in browser</span>}</header>
+        <span className="setu-head-tools">
+          {!bridge.real && <span className="cmp-tag is-sim">Test in browser</span>}
+          <button className="setu-lang" onClick={() => { setLanguage(language() === 'ml' ? 'en' : 'ml'); phone.refresh() }} aria-label="Language">{language() === 'ml' ? 'English' : 'മലയാളം'}</button>
+        </span></header>
       <main className="cmp-main">{children}</main>
     </div>
   )
@@ -69,6 +77,12 @@ function Status() {
       </p>
       {refused.map((p) => <p key={p.id} className="cmp-warn">{p.name}: {p.refused}</p>)}
       {phone.message && <p className="setu-message" role="status">{phone.message}</p>}
+      {bridge.real && phone.radioWanted && (
+        <button className={`cmp-btn${phone.carrying ? ' cmp-btn-primary' : ''}`} onClick={() => phone.setCarrying(!phone.carrying)}>
+          {phone.carrying ? 'Carrying news: screen can turn off. Tap to stop' : 'Carry news in my pocket'}
+        </button>
+      )}
+      {phone.carrying && <p className="cmp-muted setu-hint">Walk to the other camp. Phones you pass get everything this phone knows, and you bring back theirs.</p>}
       <button className="cmp-btn cmp-btn-quiet" onClick={() => phone.setRadio(!phone.radioWanted)}>{phone.radioWanted ? 'Turn radio off (test)' : 'Turn radio on'}</button>
       {phone.diagnosis && <details><summary className="cmp-muted">Not connecting? Screenshot this</summary><pre className="setu-diagnosis">{phone.diagnosis}</pre></details>}
     </section>
@@ -104,61 +118,111 @@ function Requests() {
 }
 
 /** Shortcuts to each section, with counts, so a long list does not hide the rest. */
-function Jump() {
+function Jump({ big }: { big: () => void }) {
   const { records, stock, devices } = phone.link!.node.state
   const count = (t: string) => Object.values(records).filter((r) => r.type === t).length
   const links: Array<[string, string, number]> = [
-    ['needs', 'Needs', count('need')], ['people', 'People', count('person')],
-    ['boats', 'Boats', Object.keys(stock).length], ['team', 'Team', Object.keys(devices).length],
+    ['needs', t('Needs'), count('need')], ['people', t('People'), count('person')],
+    ['boats', t('Boats'), Object.keys(stock).length], ['team', t('Team'), Object.keys(devices).length],
   ]
   return (
     <nav className="setu-jump" aria-label="Sections">
       {links.map(([id, label, n]) => <a key={id} href={`#${id}`}>{label} <b>{n}</b></a>)}
+      <button className="setu-big" onClick={big}><Monitor size={18} aria-hidden="true" /> {t('Big screen')}</button>
     </nav>
   )
 }
+
+const QUICK: Array<[string, typeof Home]> = [['People on a roof', Home], ['Needs a doctor', Stethoscope], ['Food and water', Soup], ['Elderly or children', Baby]]
 
 function Needs() {
   const node = phone.link!.node
   const state = node.state
   const { records, stock, uses } = state
   const [numbers, setNumbers] = useState<Record<string, string>>({})
+  const [what, setWhat] = useState('')
+  const [withFix, setWithFix] = useState(false)
+  const [closing, setClosing] = useState('')
   const add = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const form = e.currentTarget
-    const what = field(form, 'what')
     const contact = field(form, 'contact')
     const place = field(form, 'place') // read now: the form is cleared before the change runs
-    if (!what) return
-    void phone.act(() => node.record('need', { what, place }, contact ? { phone: contact } : undefined), 'Saved on this phone')
-    form.reset()
+    const people = Math.floor(Number(field(form, 'people')))
+    const text = what.trim()
+    if (!text) return
+    const here = withFix ? phone.here : null
+    const fields: Record<string, string | number> = { what: text, place }
+    if (people > 0) fields.people = people
+    if (here) Object.assign(fields, { lat: here.lat, lng: here.lng, acc: Math.round(here.acc * 10) / 10 })
+    void phone.act(() => node.record('need', fields, contact ? { phone: contact } : undefined), 'Saved on this phone')
+    form.reset(); setWhat(''); setWithFix(false)
   }
   const reveal = async (id: string) => {
     const c = await node.openSealed(id)
     setNumbers({ ...numbers, [id]: c ? String(c.phone) : 'Only the control phone can read this number.' })
   }
+  const rescued = (e: FormEvent<HTMLFormElement>, r: SetuRecord, use: string | null) => {
+    e.preventDefault()
+    const n = Math.floor(Number(field(e.currentTarget, 'rescued')))
+    const camp = field(e.currentTarget, 'camp')
+    setClosing('')
+    void phone.act(async () => {
+      await node.edit(r.id, 'status', 'Rescued')
+      if (n > 0) await node.edit(r.id, 'rescued', n)
+      if (camp) await node.edit(r.id, 'camp', camp)
+      if (use) await node.returned(use)
+    }, `${n > 0 ? `${n} rescued` : 'Rescued'}${use ? `. ${stock[uses[use].stock].tag} is back with you and can be sent again` : ''}`)
+  }
   const heldHere = Object.values(stock).filter((s) => node.held(s.id) > 0)
-  const needs = Object.values(records).filter((r) => r.type === 'need').reverse()
+  const needs = ordered(Object.values(records).filter((r) => r.type === 'need'), uses)
+  const waiting = needs.filter((r) => stageOf(r, uses) === 'waiting').length
   return (
     <section className="cmp-card" id="needs">
-      <h2>Needs</h2>
+      <h2>{t('Needs')} {waiting > 0 && <span className="setu-pill is-urgent">{waiting} {t('Waiting').toLowerCase()}</span>}</h2>
       {needs.length === 0 && <p className="cmp-muted">No needs yet. Add one below; every phone in the team will get it.</p>}
       {needs.map((r) => {
         const out = r.uses.map((u) => uses[u]).filter((u) => !u.returned)
+        const stage = stageOf(r, uses)
+        const status = r.fields.status ?? []
+        const where = fromHere(phone.here, fixOf(r))
+        const mineOut = out.find((u) => u.by === node.me.id)
         return (
-          <article key={r.id} className="setu-row">
-            <strong className="setu-item-title">{first(r, 'what')}</strong>
-            <span className="cmp-muted">{[first(r, 'place'), `added by ${nameOf(state, r.by)} at ${clock(r.at)}`].filter(Boolean).join(' · ')}</span>
+          <article key={r.id} className={`setu-row setu-need is-${stage}${status.length > 1 ? ' is-clash' : ''}`}>
+            <strong className="setu-item-title">{first(r, 'what')}{peopleIn(r) > 0 && <span className="setu-count"> · {peopleIn(r)} {peopleIn(r) === 1 ? 'person' : 'people'}</span>}</strong>
+            <span className="setu-stage">
+              {stage === 'waiting' && <span className="setu-pill is-urgent">{t('Waiting')} {since(r.at)}</span>}
+              {stage === 'coming' && <span className="setu-pill is-coming">{t('Boat on the way')}</span>}
+              {stage === 'done' && <span className="setu-pill is-good">{t(String(status[0].value))}{first(r, 'rescued') ? `: ${first(r, 'rescued')} safe` : ''}{first(r, 'camp') ? `, at ${first(r, 'camp')}` : ''}</span>}
+              {where && <span className="setu-where"><MapPin size={15} aria-hidden="true" /> {where}</span>}
+            </span>
+            <span className="cmp-muted">{[first(r, 'place'), fixOf(r) && !where ? 'GPS position saved' : '', `added by ${nameOf(state, r.by)} at ${clock(r.at)}`].filter(Boolean).join(' · ')}</span>
+            {status.length > 1 && (
+              <>
+                <span className="cmp-warn"><AlertTriangle size={16} aria-hidden="true" /> Two phones said different things while apart. Tap the right one.</span>
+                {status.map((a) => <button key={a.op} className="cmp-btn setu-answer" onClick={() => void phone.act(() => node.edit(r.id, 'status', a.value), `Need: ${String(a.value)}`)}>{String(a.value)} <span className="cmp-muted">said {nameOf(state, a.by)} at {clock(a.at)}</span></button>)}
+              </>
+            )}
             {out.map((u) => (
               <div key={u.id} className="setu-sent">
                 <Ship size={18} aria-hidden="true" />
                 <span><b>{stock[u.stock].tag}{stock[u.stock].total > 1 ? ` × ${u.q}` : ''}</b> sent here by {nameOf(state, u.by)} at {clock(u.at)}</span>
-                {u.by === node.me.id && <button className="setu-link" onClick={() => void phone.act(() => node.returned(u.id), `${stock[u.stock].tag} is back with you and can be sent again`)}>{stock[u.stock].tag} came back</button>}
+                {u.by === node.me.id && <button className="setu-link" onClick={() => void phone.act(() => node.returned(u.id), `${stock[u.stock].tag} is back with you and can be sent again`)}>{stock[u.stock].tag} came back, no rescue</button>}
               </div>
             ))}
-            {heldHere.length > 0 && (
+            {stage !== 'done' && closing !== r.id && (mineOut || stage === 'waiting') && (
+              <button className="cmp-btn" onClick={() => setClosing(r.id)}>{mineOut ? `${t('Rescued')}: ${stock[mineOut.stock].tag} came back` : t('Already safe: close this need')}</button>
+            )}
+            {closing === r.id && (
+              <form className="setu-close" onSubmit={(e) => rescued(e, r, mineOut?.id ?? null)}>
+                <label className="cmp-field"><span>{t('People brought to safety')}</span><input name="rescued" type="number" min={0} max={10000} defaultValue={peopleIn(r) || ''} /></label>
+                <label className="cmp-field"><span>Taken to (camp or hospital)</span><input name="camp" maxLength={60} /></label>
+                <div className="setu-actions"><button className="cmp-btn cmp-btn-primary">{t('Save')}</button><button type="button" className="cmp-btn cmp-btn-quiet" onClick={() => setClosing('')}>{t('Cancel')}</button></div>
+              </form>
+            )}
+            {stage === 'waiting' && heldHere.length > 0 && (
               <div className="setu-actions">
-                {heldHere.map((s) => <button key={s.id} className="cmp-btn" onClick={() => void phone.act(() => node.use(s.id, r.id), `${s.tag} sent to “${first(r, 'what')}”`)}>Send {s.total > 1 ? `1 ${s.tag}` : s.tag} to this need</button>)}
+                {heldHere.map((s) => <button key={s.id} className="cmp-btn cmp-btn-primary" onClick={() => void phone.act(() => node.use(s.id, r.id), `${s.tag} sent to “${first(r, 'what')}”`)}>{sendTo(s.total > 1 ? `1 ${s.tag}` : s.tag)}</button>)}
               </div>
             )}
             {r.hasSealed && !numbers[r.id] && <button className="cmp-btn cmp-btn-quiet" onClick={() => void reveal(r.id)}>Show contact number</button>}
@@ -166,14 +230,29 @@ function Needs() {
           </article>
         )
       })}
-      {Object.keys(stock).length > 0 && heldHere.length === 0 && needs.length > 0 && (
+      {Object.keys(stock).length > 0 && heldHere.length === 0 && waiting > 0 && (
         <p className="cmp-muted setu-hint">No boats on this phone, so you cannot send one. See Boats for who has them.</p>
       )}
       <form className="cmp-form setu-form" onSubmit={add}>
-        <label className="cmp-field"><span>What is needed</span><input name="what" maxLength={120} required placeholder="3 people on a roof" /></label>
-        <label className="cmp-field"><span>Where</span><input name="place" maxLength={80} placeholder="Behind the temple" /></label>
+        <div className="setu-quick" role="group" aria-label="Quick needs">
+          {QUICK.map(([label, Icon]) => (
+            <button key={label} type="button" className={`setu-quick-btn${what === t(label) ? ' is-picked' : ''}`} onClick={() => setWhat(t(label))}>
+              <Icon size={26} aria-hidden="true" /><span>{t(label)}</span>
+            </button>
+          ))}
+        </div>
+        <label className="cmp-field"><span>{t('What is needed')}</span><input name="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={120} required placeholder="3 people on a roof" /></label>
+        <label className="cmp-field"><span>{t('How many people')}</span><input name="people" type="number" inputMode="numeric" min={0} max={10000} /></label>
+        <label className="cmp-field"><span>{t('Where')}</span><input name="place" maxLength={80} placeholder="Behind the temple" /></label>
+        <div className="setu-gps">
+          {withFix && phone.here
+            ? <span className="setu-pill is-good"><MapPin size={14} aria-hidden="true" /> GPS saved, within {Math.round(phone.here.acc)} m</span>
+            : <button type="button" className="cmp-btn" disabled={phone.locating} onClick={() => { setWithFix(true); phone.locate() }}><MapPin size={18} aria-hidden="true" /> {phone.locating ? 'Finding GPS… (up to a minute outdoors)' : t('Add my GPS position')}</button>}
+          {withFix && phone.placeProblem && <span className="cmp-warn">{phone.placeProblem}</span>}
+          <span className="cmp-muted setu-hint">GPS needs no internet. Add it only when standing at the need.</span>
+        </div>
         <label className="cmp-field"><span>Phone number <small>(only the control phone can read it)</small></span><input name="contact" type="tel" maxLength={20} /></label>
-        <button className="cmp-btn">Add need</button>
+        <button className="cmp-btn cmp-btn-primary">{t('Add need')}</button>
       </form>
     </section>
   )
@@ -185,7 +264,7 @@ function People() {
   const people = Object.values(state.records).filter((r) => r.type === 'person').reverse()
   return (
     <section className="cmp-card" id="people">
-      <h2><Users size={18} aria-hidden="true" /> People</h2>
+      <h2><Users size={18} aria-hidden="true" /> {t('Missing people')}</h2>
       {people.length === 0 && <p className="cmp-muted">No missing people recorded.</p>}
       {people.map((r) => {
         const answers = r.fields.status ?? []
@@ -202,8 +281,8 @@ function People() {
               </>
             ) : (
               <>
-                <span><span className={`setu-pill ${now === 'Found' ? 'is-good' : 'is-bad'}`}>{now || 'Unknown'}</span> <span className="cmp-muted">said {nameOf(state, answers[0]?.by ?? '')}{answers[0] ? ` at ${clock(answers[0].at)}` : ''}</span></span>
-                <div className="setu-actions">{['Found', 'Missing'].filter((v) => v !== now).map((v) => <button key={v} className="cmp-btn" onClick={() => set(v)}>Mark {v.toLowerCase()}</button>)}</div>
+                <span><span className={`setu-pill ${now === 'Found' ? 'is-good' : 'is-bad'}`}>{now ? t(now) : 'Unknown'}</span> <span className="cmp-muted">said {nameOf(state, answers[0]?.by ?? '')}{answers[0] ? ` at ${clock(answers[0].at)}` : ''}</span></span>
+                <div className="setu-actions">{['Found', 'Missing'].filter((v) => v !== now).map((v) => <button key={v} className="cmp-btn" onClick={() => set(v)}>{t(`Mark ${v.toLowerCase()}`)}</button>)}</div>
               </>
             )}
           </article>
@@ -215,8 +294,8 @@ function People() {
         if (name) void phone.act(() => node.record('person', { name, status: 'Missing' }), `${name} added as missing`)
         e.currentTarget.reset()
       }}>
-        <label className="cmp-field"><span>Missing person’s name</span><input name="name" maxLength={60} required /></label>
-        <button className="cmp-btn">Add missing person</button>
+        <label className="cmp-field"><span>{t('Missing person’s name')}</span><input name="name" maxLength={60} required /></label>
+        <button className="cmp-btn">{t('Add missing person')}</button>
       </form>
     </section>
   )
@@ -238,7 +317,8 @@ function Supplies() {
   const give = (s: Stock, to: string) => void phone.act(() => node.handOver(s.id, to), `${s.tag} handed to ${devices[to].name}. It is theirs as soon as your phones meet.`)
   return (
     <section className="cmp-card" id="boats">
-      <h2><Anchor size={18} aria-hidden="true" /> Boats and supplies</h2>
+      <h2><Anchor size={18} aria-hidden="true" /> {t('Boats and supplies')}</h2>
+      <Idle give={give} />
       <p className="cmp-muted setu-hint">Each boat is held by one phone at a time, so two teams can never be promised the same one. Hand it over here; send it to a need from the need’s card.</p>
       {Object.values(stock).length === 0 && <p className="cmp-muted">{isControl ? 'No boats yet. Register one below.' : 'No boats yet. The control phone registers them.'}</p>}
       {Object.values(stock).map((s) => {
@@ -281,7 +361,7 @@ function Team() {
   const [sure, setSure] = useState('')
   return (
     <section className="cmp-card" id="team">
-      <h2>Team phones</h2>
+      <h2>{t('Team phones')}</h2>
       {devices.map((d) => (
         <div key={d.id} className="setu-row">
           <strong>{d.name}{d.id === node.me.id ? ' (you)' : ''}</strong>
@@ -295,5 +375,54 @@ function Team() {
       ))}
       <p className="cmp-sublabel">{node.ops.length} signed entries on this phone</p>
     </section>
+  )
+}
+
+/** Times and counts for the deck: how long phones took to connect and to share, and battery use. */
+function Field() {
+  const node = phone.link!.node
+  const [copied, setCopied] = useState('')
+  phone.field.sample()
+  const device = phone.diagnosis.split('\n')[0] || 'browser test'
+  const report = phone.field.report(device)
+  const copy = () => navigator.clipboard.writeText(report).then(() => setCopied('Copied'), () => setCopied('Could not copy. Take a screenshot instead.'))
+  const fifty = () => void phone.act(async () => {
+    for (let i = 1; i <= 50; i++) await node.record('need', { what: `Test need ${i} of 50`, place: 'Field test' })
+  }, '50 test needs added. Now connect the other phone and read its field test.')
+  return (
+    <section className="cmp-card" id="field">
+      <details>
+        <summary><h2 className="setu-inline">Field test</h2></summary>
+        <p className="cmp-muted setu-hint">Real numbers for range, connection time, sharing time and battery. Note the distance between the phones each time they connect. Holds no names or needs.</p>
+        <pre className="setu-diagnosis">{report}</pre>
+        <button className="cmp-btn" onClick={() => void copy()}>Copy results</button>
+        {copied && <p className="cmp-muted">{copied}</p>}
+        <button className="cmp-btn cmp-btn-quiet" onClick={fifty}>Add 50 test needs (to time sharing)</button>
+        <p className="cmp-muted setu-hint">Only in a test team: entries are signed and can never be deleted.</p>
+      </details>
+    </section>
+  )
+}
+
+/**
+ * The cost of one holder per boat is that a boat can sit idle on one phone while another team has
+ * none. When such a phone is connected right now, the holder is offered a one-tap hand-over, which
+ * reaches the other phone at once.
+ */
+function Idle({ give }: { give: (s: Stock, to: string) => void }) {
+  const node = phone.link!.node
+  const state = node.state
+  const mine = Object.values(state.stock).filter((s) => node.held(s.id) > 0 && s.total === 1)
+  if (mine.length < 2) return null // keep at least one boat for this team
+  const waiting = Object.values(state.records).filter((r) => r.type === 'need' && stageOf(r, state.uses) === 'waiting').length
+  const without = [...linkedIds()].filter((d) => state.devices[d] && !state.devices[d].lost && Object.values(state.stock).every((s) => (s.held[d] ?? 0) === 0))
+  if (without.length === 0) return null
+  const boat = mine[mine.length - 1]
+  return (
+    <div className="setu-idle" role="status">
+      <strong>You have {mine.length} boats ready. {without.map((d) => state.devices[d].name).join(', ')} {without.length === 1 ? 'has' : 'have'} none.</strong>
+      {waiting > 0 && <span className="cmp-muted">{waiting} {waiting === 1 ? 'need is' : 'needs are'} waiting.</span>}
+      <div className="setu-actions">{without.map((d) => <button key={d} className="cmp-btn cmp-btn-primary" onClick={() => give(boat, d)}>Hand {boat.tag} to {state.devices[d].name}</button>)}</div>
+    </div>
   )
 }

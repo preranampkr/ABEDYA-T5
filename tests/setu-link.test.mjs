@@ -21,6 +21,7 @@ async function lab(...names) {
           void phones[peer].link.received(name, piece)
         },
         save: (s) => { phone.disk = s; phone.saves++ },
+        changed: (m) => { if (m) phone.said = m },
       })
       phone.node = node
     }
@@ -59,6 +60,33 @@ test('three phones join, then a change reaches a phone two hops away', async () 
   await settle()
   assert.ok(Control.node.state.records[need], 'Ravi to Asha to Control')
   await same('Control', 'Asha', 'Ravi')
+})
+
+test('a carrier phone: Control and Asha never meet, Ravi walks between them with news and a boat', async () => {
+  const { phones, near, cut, settle, same, join } = await lab('Control', 'Ravi', 'Asha')
+  const { Control, Ravi, Asha } = phones
+  await Control.link.act(() => Control.node.found())
+  await join('Control', 'Ravi')
+  await join('Control', 'Asha')
+  cut('Control', 'Ravi')
+  cut('Control', 'Asha')
+  // Asha, at the far camp, records a need. Only Ravi will ever see both phones, one at a time.
+  const need = await Asha.link.act(() => Asha.node.record('need', { what: '3 people on a roof' }))
+  near('Asha', 'Ravi'); await settle(); cut('Asha', 'Ravi')
+  near('Ravi', 'Control'); await settle()
+  assert.ok(Control.node.state.records[need], 'the need crossed on Ravi')
+  assert.match(Control.said, /from Ravi, carrying news from Asha/)
+  // Control hands the boat to Asha; Ravi carries the hand-over back.
+  const boat = await Control.link.act(() => Control.node.addStock('Boat 1', 'rescue_boat', 1))
+  await Control.link.act(() => Control.node.handOver(boat, Asha.node.me.id))
+  await settle(); cut('Ravi', 'Control')
+  await assert.rejects(Ravi.link.act(() => Ravi.node.use(boat, need)), (e) => e.code === 'not_held')
+  near('Ravi', 'Asha'); await settle()
+  await Asha.link.act(() => Asha.node.use(boat, need))
+  await settle(); cut('Ravi', 'Asha')
+  near('Ravi', 'Control'); await settle()
+  await same('Control', 'Ravi', 'Asha')
+  assert.equal(Object.keys(Control.node.state.uses).length, 1, 'one boat, one job, seen by all three')
 })
 
 test('one boat: the hand-over is only usable once it arrives, and never by both', async () => {

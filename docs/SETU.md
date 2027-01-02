@@ -5,8 +5,9 @@ each other when there is no server, then passes what they recorded to ABHEDYA wh
 
 **Status:** the engine and the link layer (`packages/setu`) are working and tested. `/companion/practice/offline` runs
 four phones inside one browser. The Android app ([`android`](../android), screens in [`mobile`](../mobile)) connects
-real phones over Bluetooth and Wi-Fi; **it has not been tested on real phones yet**. The upload to ABHEDYA is tested
-but not connected to the live app.
+real phones over Bluetooth and Wi-Fi. Version 0.2 connected two real phones in under a minute with no internet
+(30 December 2026); range, battery and the features of 0.4 have not yet been measured on phones. The upload to ABHEDYA
+is tested but not connected to the live app.
 
 ## How each requirement is met
 
@@ -19,9 +20,31 @@ but not connected to the live app.
 | Lost or seized phone | Storage is encrypted: with a Keystore key in the Android app, or a passphrase (PBKDF2, AES-GCM). Contact and medical details are encrypted to coordinators, so other phones carry but cannot read them. Links are encrypted; strangers and phones reported lost are refused. |
 | Back to ABHEDYA | Key and content come from the signed entry, so two phones uploading the same need create one report. A changed story becomes a second report, which NIRIKSHA handles as usual. Only what someone entered is sent: no position means no coordinates (source `unverified`), typed coordinates are `manual`, and urgency, needs and district are never guessed. |
 
+## Version 0.4
+
+- **Carrier phone.** A volunteer walking between two camps carries news both ways: the phones at either end never
+  meet. Tested in `setu-link.test.mjs` with a need one way and a boat hand-over the other. On Android, *Carry news in
+  my pocket* keeps the radio running with the screen off (a foreground service with a notification). Messages say
+  whose entries were carried ("from Ravi, carrying news from Asha").
+- **GPS with no internet.** A need can carry the phone's own GPS fix and its accuracy. Other phones show how far and
+  which way it is ("1.1 km north-west of you"), with no map download. ABHEDYA receives it as source `device` with
+  `accuracyM`; typed coordinates stay `manual`.
+- **Needs in order.** Waiting needs first (most people, then longest waiting), then those with a boat on the way, then
+  finished ones. Only what someone typed is used: the number of people is a field of its own.
+- **Closing a rescue.** The phone that sent the boat records how many were brought to safety and where; the boat
+  is back with that phone at once. Two phones that close it differently while apart show both answers.
+- **Idle boats.** A phone holding two or more boats, connected to a phone holding none, is offered a one-tap hand-over.
+- **Big screen.** One phone's view in large type for a projector: boats promised twice (always 0), waiting, on the
+  way, people rescued, each phone's last news, and a plan of needs with a GPS position. The screen code is the
+  same on every phone that is in step.
+- **Malayalam and quick needs.** Four large buttons for common needs, and Malayalam labels for the main screens.
+  The Malayalam has not yet been checked by a native speaker.
+- **Field test.** Connection time, sharing time, data each way and battery per hour, measured on the phone, with
+  *Add 50 test needs* to time a large share. It keeps no names or needs.
+
 ## Tested
 
-`node --test tests/setu.test.mjs tests/setu-link.test.mjs` runs 23 tests. The link tests drop the connection at different points, restart a phone and turn strangers away. The split-and-merge test plays 12 random stories (3 to 6 phones,
+`node --test tests/setu.test.mjs tests/setu-link.test.mjs tests/setu-screens.test.mjs` runs 28 tests. The link tests drop the connection at different points, restart a phone and turn strangers away. The split-and-merge test plays 12 random stories (3 to 6 phones,
 clocks up to an hour wrong, changing groups, links cut mid-message) and audits every phone. The same stories
 run through a last-write-wins app as a control, which does lose updates and promise boats twice.
 

@@ -18,6 +18,8 @@ export interface LinkOptions {
   /** Must finish before anything is shared: a phone that forgets what it promised could promise it again. */
   save: (snapshot: string) => Promise<void> | void
   changed?: (message?: string) => void
+  /** Called after new entries from a phone are saved, for the field-test log. */
+  received?: (peer: string, added: number) => void
 }
 
 const OPS_PER_MESSAGE = 8
@@ -61,6 +63,13 @@ export class SetuLink {
     for (const p of this.peers.values()) if (p.identity && p.id !== except) this.#send(p.id, { m: 'changed' })
   }
   async #save() { await this.#o.save(await this.node.snapshot()) }
+  /** Names the phones whose entries the sender was only carrying, for example ", carrying news from Asha". */
+  #carried(sender: string, before: Record<string, [number, string]>): string {
+    const names = Object.entries(this.node.hello().have)
+      .filter(([d, [n]]) => d !== sender && n > (before[d]?.[0] ?? 0))
+      .map(([d]) => this.node.state.devices[d]?.name ?? 'another phone')
+    return names.length ? `, carrying news from ${[...new Set(names)].join(', ')}` : ''
+  }
   /**
    * Runs a change made on this phone and saves it. If saving fails the change is undone, so it can
    * never be shared: a phone that restarts without it could promise the same boat again.
@@ -140,11 +149,13 @@ export class SetuLink {
       }
       case 'ops': {
         if (!peer.identity) return
+        const before = this.node.hello().have
         const { added } = await this.node.receive(await this.node.unpack(peer.identity, unb64(message.d)))
         if (!added) return
         await this.#save()
         this.#tell(peer.id)
-        this.#o.changed?.(`${added} new ${added === 1 ? 'entry' : 'entries'} from ${peer.identity.name}`)
+        this.#o.received?.(peer.id, added)
+        this.#o.changed?.(`${added} new ${added === 1 ? 'entry' : 'entries'} from ${peer.identity.name}${this.#carried(peer.identity.id, before)}`)
         return
       }
       case 'changed':

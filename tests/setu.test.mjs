@@ -293,6 +293,10 @@ test('a need recorded with only words goes to ABHEDYA with nothing made up', asy
   const typed = await asha.record('need', need())
   assert.deepEqual(abhedyaUploads(asha.state.records[typed], () => 'Asha')[0].report.location,
     { label: 'Near the temple', locality: 'Kota', taluk: 'Brahmavar', district: 'Udupi', latitude: 13.5232, longitude: 74.7069, source: 'manual' })
+  // A fix from the phone's GPS says so, with its accuracy.
+  const fixed = await asha.record('need', { what: 'Roof', lat: 9.9312, lng: 76.2673, acc: 12.4 })
+  const [g] = abhedyaUploads(asha.state.records[fixed], () => 'Asha')
+  assert.deepEqual(g.report.location, { label: '', locality: '', taluk: '', district: '', latitude: 9.9312, longitude: 76.2673, source: 'device', accuracyM: 12 })
 
   const t = await createTestDb()
   tt.after(() => t.db.close())
@@ -302,4 +306,8 @@ test('a need recorded with only words goes to ABHEDYA with nothing made up', asy
   assert.equal(data.ok, true, JSON.stringify(data))
   const [row] = await t.query('select latitude, longitude, location_source::text, category::text, urgency::text, district from public.sanket_reports')
   assert.deepEqual(row, { latitude: null, longitude: null, location_source: 'unverified', category: 'other', urgency: 'medium', district: '' })
+  const sent = await t.rpc(user, 'ops_submit_report', { p_idempotency_key: g.key, p_report: g.report, p_simulation_run_id: null })
+  assert.equal(sent.data?.ok, true, JSON.stringify(sent.data ?? sent.error))
+  const [gps] = await t.query(`select location_source::text from public.sanket_reports where latitude is not null`)
+  assert.equal(gps.location_source, 'device')
 })

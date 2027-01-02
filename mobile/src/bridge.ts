@@ -5,6 +5,7 @@ export type RadioEvent =
   | { e: 'down'; peer: string }
   | { e: 'msg'; peer: string; text: string }
   | { e: 'radio'; on: boolean; detail: string; diagnosis?: string }
+  | { e: 'place'; lat?: number; lng?: number; acc?: number; problem?: string }
 
 export interface Bridge {
   real: boolean
@@ -13,10 +14,19 @@ export interface Bridge {
   load(): string
   save(text: string): void
   radio(on: boolean, name: string): void
+  /** Battery level in percent, or -1 where it cannot be read. */
+  battery(): number
+  /** Carrier mode: keeps the radio on with the screen off. Does nothing in a browser. */
+  carry(on: boolean): void
+  /** Asks the GPS for one position; the answer comes back as a 'place' event. */
+  locate(): void
   listen(handler: (event: RadioEvent) => void): void
 }
 
-interface Native { send(peer: string, text: string): void; load(): string; save(text: string): boolean; radio(on: boolean, name: string): void }
+interface Native {
+  send(peer: string, text: string): void; load(): string; save(text: string): boolean; radio(on: boolean, name: string): void
+  battery?(): number; carry?(on: boolean): void; locate?(): void
+}
 declare global { interface Window { SetuNative?: Native; setuEvent?: (event: RadioEvent) => void } }
 
 function nativeBridge(native: Native): Bridge {
@@ -30,6 +40,9 @@ function nativeBridge(native: Native): Bridge {
     },
     save: (text) => { if (!native.save(text)) throw new Error('This phone could not save. Free some storage and try again.') },
     radio: (on, name) => native.radio(on, name),
+    battery: () => native.battery?.() ?? -1,
+    carry: (on) => native.carry?.(on),
+    locate: () => native.locate ? native.locate() : window.setuEvent?.({ e: 'place', problem: 'Update SETU to record a position' }),
     listen: (handler) => { window.setuEvent = handler },
   }
 }
@@ -64,6 +77,13 @@ function tabBridge(): Bridge {
       if (!next && on) { post({ kind: 'bye' }); on = false; for (const p of [...up]) { up.delete(p); handler({ e: 'down', peer: p }) } }
       handler({ e: 'radio', on, detail: on ? 'Looking for phones nearby' : '' })
     },
+    battery: () => -1,
+    carry: () => {},
+    locate: () => navigator.geolocation.getCurrentPosition(
+      (p) => handler({ e: 'place', lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      (e) => handler({ e: 'place', problem: e.message || 'No position' }),
+      { enableHighAccuracy: true, timeout: 60_000 },
+    ),
     listen: (h) => { handler = h },
   }
 }

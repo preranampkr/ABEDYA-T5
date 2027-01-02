@@ -31,4 +31,61 @@ section.setu-row { background: var(--c-card); }
 .setu-pill.is-good { color: var(--c-ok); }
 .setu-pill.is-bad { color: var(--c-warn); }
 .setu-pill.is-out { color: var(--c-high); }
+.setu-pill.is-urgent { color: var(--c-bad); }
+.setu-pill.is-coming { color: var(--c-warn); }
 .setu-near { color: var(--c-ok); font-weight: 600; }
+
+/* Field test: folded away until someone runs a test. */
+#field summary { cursor: pointer; padding: 4px 0; }
+#field .setu-inline { display: inline; margin: 0; }
+#field details[open] > * + * { margin-top: 10px; }
+
+/* Header tools: language. */
+.setu-head-tools { display: flex; gap: 8px; align-items: center; }
+.setu-lang { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--c-line-2); background: transparent; color: var(--c-text); font: inherit; font-size: .9rem; }
+.setu-jump .setu-big { grid-column: 1 / -1; display: flex; justify-content: center; gap: 8px; align-items: center; min-height: 40px; border-radius: 10px; border: 1px solid var(--c-line-2); background: transparent; color: var(--c-text-2); font: inherit; font-weight: 600; }
+
+/* Needs: stage, quick entry, GPS, closing a rescue. */
+.setu-need.is-waiting { border-left: 4px solid var(--c-bad); padding-left: 10px; }
+.setu-need.is-coming { border-left: 4px solid var(--c-warn); padding-left: 10px; }
+.setu-need.is-done { opacity: .72; }
+.setu-count { font-weight: 500; color: var(--c-text-2); }
+.setu-stage { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.setu-where { display: inline-flex; gap: 4px; align-items: center; color: var(--c-text-2); font-size: .92rem; }
+.setu-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.setu-quick-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 76px; padding: 8px; border-radius: 10px; border: 1px solid var(--c-line-2); background: var(--c-card); color: var(--c-text); font: inherit; font-size: .95rem; font-weight: 600; text-align: center; }
+.setu-quick-btn.is-picked { border-color: var(--c-ok); color: var(--c-ok); }
+.setu-gps { display: grid; gap: 6px; }
+.setu-gps .cmp-btn { display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
+.setu-close { display: grid; gap: 8px; padding: 10px 0; }
+.setu-idle { display: grid; gap: 6px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--c-ok); border-radius: 10px; }
+
+/* Big screen, for a projector: large type, four numbers, then phones, boats and a plan. */
+.setu-board { min-height: 100vh; padding: 16px; background: var(--c-bg, #0a0f0d); color: var(--c-text, #fff); font-size: 1.1rem; }
+.setu-board-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 14px; }
+.setu-board-head strong { font-size: 1.4rem; }
+.setu-board-code { font-family: ui-monospace, monospace; font-size: 1.2rem; letter-spacing: .08em; }
+.setu-board-close { margin-left: auto; min-width: 48px; min-height: 48px; border: 1px solid var(--c-line-2); border-radius: 10px; background: transparent; color: inherit; }
+.setu-board-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.setu-tile { display: grid; gap: 4px; padding: 14px; border: 2px solid currentColor; border-radius: 10px; }
+.setu-tile b { font-size: 3rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.setu-tile span { color: var(--c-text); font-size: 1rem; }
+.setu-tile.is-good { color: var(--c-ok); }
+.setu-tile.is-bad { color: var(--c-bad); }
+.setu-tile.is-out { color: var(--c-warn); }
+.setu-board-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.setu-board-cols h2 { font-size: 1.1rem; margin: 0 0 8px; color: var(--c-text-2); }
+.setu-board-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 0 0 8px; }
+.setu-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--c-line-2); }
+.setu-dot.is-on, .setu-dot.is-good { background: var(--c-ok); border-color: var(--c-ok); }
+.setu-dot.is-bad { background: var(--c-bad); border-color: var(--c-bad); }
+.setu-dot.is-out { background: var(--c-warn); border-color: var(--c-warn); }
+.setu-plan { width: 100%; max-width: 420px; border: 1px solid var(--c-line); border-radius: 10px; }
+.setu-plan circle.setu-plan-waiting { fill: var(--c-bad); }
+.setu-plan circle.setu-plan-coming { fill: var(--c-warn); }
+.setu-plan circle.setu-plan-done { fill: var(--c-ok); }
+.setu-plan-me { fill: var(--c-text); }
+.setu-plan-n { fill: var(--c-text-2); font-size: 9px; }
+.setu-plan-bar { stroke: var(--c-text-2); stroke-width: 2; }
+/* Malayalam section names are long: let them wrap inside their tab. */
+.setu-jump a { min-width: 0; flex-wrap: wrap; padding: 2px 4px; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }

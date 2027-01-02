@@ -600,6 +600,9 @@ export function abhedyaUploads(record: SetuRecord, authorName: (device: string) 
   const lat = coordinate(record.history.lat?.[0]?.value, 90)
   const lng = coordinate(record.history.lng?.[0]?.value, 180)
   const located = lat !== null && lng !== null && !(lat === 0 && lng === 0)
+  // A fix from the phone's own GPS carries its accuracy in metres; typed coordinates have none.
+  const accuracy = coordinate(record.history.acc?.[0]?.value, 100_000)
+  const gps = located && accuracy !== null && accuracy > 0
   const urgency = text('urgency')
   const needs = text('needs').split(',').map((x) => x.trim()).filter(Boolean)
   return (record.history.what ?? []).map((v) => ({
@@ -612,8 +615,9 @@ export function abhedyaUploads(record: SetuRecord, authorName: (device: string) 
       summary: String(v.value), details: `${String(v.value)} (Recorded offline by ${authorName(v.by)}, SETU entry ${v.op})`,
       location: {
         label: text('place'), locality: text('locality'), taluk: text('taluk'), district: text('district'),
-        // Typed on a phone, not a GPS fix: "manual". With no position, "unverified".
-        latitude: located ? lat : null, longitude: located ? lng : null, source: located ? 'manual' : 'unverified',
+        // The phone's GPS: "device", with its accuracy. Typed: "manual". With no position, "unverified".
+        latitude: located ? lat : null, longitude: located ? lng : null,
+        source: gps ? 'device' : located ? 'manual' : 'unverified', ...(gps ? { accuracyM: Math.round(accuracy) } : {}),
       },
       // ABHEDYA requires a contact; SETU phones cannot read it, so this says so and asks not to be called.
       reporter: { name: 'Reported through SETU', phone: 'Held by SETU coordinator', contactPreference: 'none' },

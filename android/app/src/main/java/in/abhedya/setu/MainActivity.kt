@@ -3,8 +3,14 @@ package `in`.abhedya.setu
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -32,6 +38,16 @@ class MainActivity : ComponentActivity() {
             ". Open Settings, Apps, SETU, Permissions and allow it")
     }
 
+    private val askGps = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) locate()
+        else place(null, "Android did not allow location. Open Settings, Apps, SETU, Permissions and allow it")
+    }
+    private var gpsListener: LocationListener? = null
+    private val gpsTimer = Handler(Looper.getMainLooper())
+
+    // Without it carrier mode still runs; only its notification is hidden.
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +64,7 @@ class MainActivity : ComponentActivity() {
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = false
+        web.settings.domStorageEnabled = true // only the chosen language is kept there
         web.addJavascriptInterface(Native(), "SetuNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -66,7 +83,47 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    /**
+     * One position from the phone's own GPS chip, which needs no internet or mobile signal. Answers
+     * with a "place" event: latitude, longitude and accuracy in metres, or a reason it failed.
+     */
+    @SuppressLint("MissingPermission")
+    private fun locate() {
+        if (gpsListener != null) return
+        val fine = Manifest.permission.ACCESS_FINE_LOCATION
+        if (checkSelfPermission(fine) != PackageManager.PERMISSION_GRANTED) {
+            askGps.launch(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION))
+            return
+        }
+        val manager = getSystemService(LocationManager::class.java)
+        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) { place(null, "Turn on Location in quick settings. GPS works with no internet"); return }
+        val recent = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        if (recent != null && System.currentTimeMillis() - recent.time < 60_000) { place(recent, ""); return }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { stopGps(); place(location, "") }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) { stopGps(); place(null, "Location was turned off") }
+            @Deprecated("Needed before Android 10") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        }
+        gpsListener = listener
+        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
+        gpsTimer.postDelayed({ if (gpsListener != null) { stopGps(); place(null, "No GPS fix after 90 seconds. Stand in the open, away from walls, and try again") } }, 90_000)
+    }
+    private fun stopGps() {
+        gpsTimer.removeCallbacksAndMessages(null)
+        gpsListener?.let { getSystemService(LocationManager::class.java).removeUpdates(it) }
+        gpsListener = null
+    }
+    private fun place(location: Location?, problem: String) {
+        val event = JSONObject().put("e", "place")
+        if (location == null) event.put("problem", problem)
+        else event.put("lat", location.latitude).put("lng", location.longitude).put("acc", location.accuracy.toDouble())
+        emit(event)
+    }
+
     override fun onDestroy() {
+        stopGps()
+        CarrierService.stop(this)
         radio.stop()
         web.destroy()
         super.onDestroy()
@@ -104,6 +161,22 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun load(): String = vault.load()
         @JavascriptInterface fun save(text: String): Boolean = vault.save(text)
         @JavascriptInterface fun send(peer: String, text: String) = runOnUiThread { radio.send(peer, text) }
+        @JavascriptInterface fun locate() = runOnUiThread { this@MainActivity.locate() }
+        /** Battery level in percent, for the field-test log. */
+        @JavascriptInterface fun battery(): Int = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        /** Carrier mode: the radio keeps running with the screen off. Off again: the screen stays on, as before. */
+        @JavascriptInterface fun carry(on: Boolean) = runOnUiThread {
+            if (on) {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                CarrierService.start(this@MainActivity)
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                CarrierService.stop(this@MainActivity)
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
         @JavascriptInterface fun radio(on: Boolean, name: String) = runOnUiThread {
             if (!on) { wantedName = null; radio.stop(); return@runOnUiThread }
             wantedName = name

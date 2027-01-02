@@ -23,11 +23,26 @@ Version 0.1 also never kept the radio on under Android 16; use 0.2 or later.
 6. Mark a missing person differently on each phone while phone 2's radio is off. Phone 2: **Turn radio on**. Both
    must show **Two phones said different things while apart**.
 
-Write down the phone models, the distance and how long connecting took. Those are real results for the deck.
+Write down the phone models and the distance each time. **Field test** (bottom of the app) records how long
+connecting and sharing took, the data sent and battery per hour: tap **Copy results** or screenshot it. In a test
+team, **Add 50 test needs** on one phone times a large share.
+
+## Carrier test (three phones)
+
+1. Three phones in one team: control, Ravi and Asha. Take Asha's phone out of range of the control phone.
+2. Ravi: **Carry news in my pocket**, lock the screen, walk to Asha, wait for a connection, walk back.
+3. The control phone shows Asha's needs with **carrying news from Asha**. A boat handed to Asha goes back the same way.
+
+## GPS and big screen
+
+- **Add my GPS position** on a need works in airplane mode, outdoors. Other phones with a fix show the distance.
+- **Big screen** (under the section buttons) is for a projector by screen mirroring. Check the screen code
+  matches on every phone.
 
 If they do not connect within a minute, open **Not connecting? Screenshot this** on both phones. It says what failed.
 
 ## Limits
 
 Test build, not for real emergencies. Needs Google Play services. Not yet connected to the ABHEDYA server.
-The app must stay open. Range is that of Bluetooth and Wi-Fi, usually tens of metres.
+The app must stay open, or in carrier mode; whether the screens keep working with the screen off has not yet been
+checked on a real phone. Range is that of Bluetooth and Wi-Fi, usually tens of metres.
